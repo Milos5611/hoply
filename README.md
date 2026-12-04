@@ -86,6 +86,9 @@ Copilot in JetBrains, Qwen Code, model servers and Claude plan limits take one m
 - **Command palette** on ⌥Space, from any app: sessions, projects, Dashboard pages and actions. Resume a finished
   session in Terminal.
 - **A Dashboard window** with Overview, Projects, Sessions, Spending, Local model and Limits pages.
+- **Storage.** A Dashboard page with a tree of what Claude Code, Copilot CLI and Codex CLI keep on your Mac
+  (scratchpads, transcripts, session files, caches, logs), largest first and linked to Hoply's sessions. Move what you
+  pick to the Trash; running sessions, agent settings and databases are never touched.
 
 ### What each source reports
 
@@ -125,7 +128,8 @@ Anything else that talks to your model server, such as a chat app, shows up in t
     on; turning off "Share history with your other Macs" deletes this Mac's summaries from iCloud, and turning the
     link off removes the summaries other Macs sent from this Mac.
 - Agent records (transcripts, Codex session files, Copilot's database and session files) are read, never changed.
-  The one exception is something you ask for: Connect writes the hook config above.
+  The exceptions are things you ask for: Connect writes the hook config above, and Storage moves the files and folders
+  you pick to the Trash.
 - Usage history lives in `~/Library/Application Support/Hoply/hoply.sqlite`, with the summaries from your other Macs
   kept apart from this Mac's own. Model-server tokens and passwords live in
   your Keychain, never in settings, URLs or logs.

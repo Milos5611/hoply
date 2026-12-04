@@ -33,6 +33,7 @@ Opt-in tests that read your real data (read-only) and compare Hoply's totals wit
 ```bash
 HOPLY_REAL_TRANSCRIPTS=1 swift test --filter RealTranscriptsTests  # ingest the real ~/.claude into a temp DB, compare with cost-state
 HOPLY_REAL_COPILOT=1 swift test --filter RealCopilotTests          # ingest a temp copy of ~/.copilot (store + session files), compare with its own sums
+HOPLY_REAL_STORAGE=1 swift test --filter RealStorageTests          # size the real agent folders the Storage page shows, and time the scan
 ```
 
 ## Run a bundled build
@@ -117,7 +118,11 @@ Rules the store edition depends on:
   bookmarks (Connect writes each agent's hook config, and Copilot's WAL database needs its `-shm` file) and
   `LedgerConfiguration` ingests only granted folders. A grant on a parent, such as the home folder, covers all three.
   A read-only grant from an earlier test build reads as `FolderAccess.readOnly` and asks again. The hoply.dev edition
-  needs no grants and never reads the bookmarks.
+  needs no grants and never reads the bookmarks. Claude Code's scratch folder `/private/tmp/claude-<uid>` is outside
+  the home folder, so the Storage page asks for it separately: `FolderGrants.claudeScratch` keeps that one grant in
+  UserDefaults `HoplyScratchGrants`, apart from the agent folders' grants, and refuses a pick outside that folder. It is
+  used only while it is a real folder (never a link) owned by the user. Under a read-only grant Storage shows the tree
+  but moves nothing to the Trash.
 - **Agent configs only inside a read-write grant.** `Edition.agentConfigWrites` is `.always` for the hoply.dev
   edition and `.withinReadWriteGrant` for the store edition (`Edition.writesAgentConfig(at:grants:)`). Inside a grant,
   `AgentConnector.connect`/`disconnect` write exactly as in the hoply.dev edition. Otherwise they throw before touching
@@ -239,6 +244,7 @@ Sources/AgentKit/          platform-neutral core
   Projects/                cwd → project resolver (repo, worktree, folder, home, scratch), session grouping
   ModelServers/            servers, engines, per-engine metric names, detection
   Remote/                  model server endpoints; the iCloud link's records, schema, answer, transcript and history rules (no CloudKit)
+  Storage/                 what each agent keeps on disk (areas, sessions per path), the never-deletable list and the Trash guard
   Conversation/            transcript lines → a session's conversation for the iPhone (prompts, replies, one line per tool)
   Git/ Metrics/ Notifications/ Palette/ Support/ Updates/
 Sources/AgentSystem/       macOS I/O adapters
@@ -249,6 +255,7 @@ Sources/AgentSystem/       macOS I/O adapters
   Processes/               a process's cwd through libproc (the OTel `process.pid` fallback)
   Remote/                  Keychain, model server client, CloudLink (the iCloud link through CloudKit), HistorySync, ConversationReader
   Power/                   keeps the Mac awake while Away
+  Storage/                 the Storage page's scanner (one level at a time, never following links), Move to Trash, the scratch folder grant
   Pricing/ Projects/
   Ledger.swift             store, reader and coordinator bundled for the app
 Sources/Hoply/             SwiftUI menu bar app
@@ -300,15 +307,19 @@ in detail. If its tokens appear as a separate "Copilot IDE" row, `TelemetryMappe
 - **Comments: default to none.** No `///` doc comments. Write a one- or two-line `//` only where a reader would
   otherwise "simplify" the code into a bug: a format quirk, a workaround, an ordering rule.
 - No new package dependencies without discussing it in an issue first.
-- Log through `Log` in AgentSystem (`os.Logger`; categories `icloud`, `history`, `ingest`, `store`), never in
+- Log through `Log` in AgentSystem (`os.Logger`; categories `icloud`, `history`, `ingest`, `store`, `storage`), never in
   AgentKit. Failures at error or notice level; a failing operation that works again logs one line at notice, once per
   failure streak; other successes at debug at most and never once per usage row. Error codes,
   record types, zone and operation names are `privacy: .public`; file paths, project names, session titles and device
   names `.private`; payloads, prompt or reply text, tokens and secrets are never logged.
 - New `AppSettings` fields decode leniently, key by key, in `init(from:)`, so a missing or wrongly typed key falls
   back to its default and never resets saved settings.
-- `~/.claude`, `~/.codex` and `~/.copilot` are read-only to Hoply. The only exception is connecting an agent, which
-  edits its hook config after a backup (in the store edition, only inside a folder the user allowed). Copilot's database is opened with `mode=ro`, never
+- `~/.claude`, `~/.codex` and `~/.copilot` are read-only to Hoply. There are two exceptions. Connecting an agent edits
+  its hook config after a backup (in the store edition, only inside a folder the user allowed). The Storage page moves
+  what the user picked to the Trash (`FileManager.trashItem`, never `removeItem`), after `StorageGuard` checks each
+  path again: never an agent's own folder, its config, credentials or databases, Codex's own program
+  (`~/.codex/packages`, shown but never moved), anything outside the areas it shows, anything reached through a link,
+  or the folders of a running session. Copilot's database is opened with `mode=ro`, never
   `immutable=1`.
 
 ## Pull requests

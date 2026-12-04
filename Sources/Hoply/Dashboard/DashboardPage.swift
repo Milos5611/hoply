@@ -8,6 +8,10 @@ enum DashboardPage: String, CaseIterable, Identifiable, Hashable {
     case spending
     case localModel = "local-model"
     case limits
+    case storage
+
+    static let historyPages: [DashboardPage] = [.overview, .projects, .sessions, .spending, .localModel, .limits]
+    static let macPages: [DashboardPage] = [.storage]
 
     var id: String { rawValue }
 
@@ -19,6 +23,7 @@ enum DashboardPage: String, CaseIterable, Identifiable, Hashable {
         case .spending: return "Spending"
         case .localModel: return "Local model"
         case .limits: return "Limits"
+        case .storage: return "Storage"
         }
     }
 
@@ -30,6 +35,7 @@ enum DashboardPage: String, CaseIterable, Identifiable, Hashable {
         case .spending: return "chart.bar.xaxis"
         case .localModel: return "cpu"
         case .limits: return "gauge.with.dots.needle.67percent"
+        case .storage: return "internaldrive"
         }
     }
 }

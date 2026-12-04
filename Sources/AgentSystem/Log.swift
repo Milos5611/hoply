@@ -9,6 +9,7 @@ public enum Log {
     public static let history = Logger(subsystem: subsystem, category: "history")
     public static let ingest = Logger(subsystem: subsystem, category: "ingest")
     public static let store = Logger(subsystem: subsystem, category: "store")
+    public static let storage = Logger(subsystem: subsystem, category: "storage")
 
     public static func code(of error: any Error) -> String {
         if let error = error as? SQLiteError { return "SQLite \(error.code)" }

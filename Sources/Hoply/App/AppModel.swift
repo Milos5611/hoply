@@ -33,6 +33,7 @@ final class AppModel {
     let hotKey: HotKey
     let projectEdits: ProjectEdits
     let connections: AgentConnections
+    let storage: AgentStorage
     #if Sparkle
     let updates: Updates
     #endif
@@ -98,6 +99,7 @@ final class AppModel {
         hotKey = HotKey(live: live)
         projectEdits = ProjectEdits(history: history)
         connections = AgentConnections(live: live)
+        storage = AgentStorage(live: live)
         #if Sparkle
         updates = Updates(live: live)
         #endif
@@ -110,6 +112,7 @@ final class AppModel {
             iCloudLink.model = self
             modelServers.settings = { [weak self] in self?.settings ?? AppSettings() }
             connections.settings = { [weak self] in self?.settings ?? AppSettings() }
+            followStorage()
             return
         }
         settings = AppSettings.load()
@@ -185,6 +188,7 @@ final class AppModel {
         modelServers.settings = { [weak self] in self?.settings ?? AppSettings() }
         connections.settings = { [weak self] in self?.settings ?? AppSettings() }
         connections.refresh()
+        followStorage()
         modelServers.onChecked = { [weak self] server, availability, now in
             guard let self else { return }
             perform(policy.modelServerChecked(server, availability, now: now))
@@ -252,6 +256,16 @@ final class AppModel {
         history.track(sessions)
         resolveProjects()
         iCloudLink.changed()
+    }
+
+    private func followStorage() {
+        storage.settings = { [weak self] in self?.settings ?? AppSettings() }
+        storage.running = { [weak self] in StorageGuard.running(self?.sessions ?? []) }
+        storage.reader = { [weak self] in self?.history.ledger?.reader }
+        storage.knownFolders = { [weak self] in
+            guard let self else { return [] }
+            return Array(projectsByCwd.keys) + (history.projectList?.projects.compactMap(\.project?.root) ?? [])
+        }
     }
 
     func contextWindow(for key: SessionKey) -> ContextWindow? {
@@ -659,6 +673,7 @@ final class AppModel {
             || updated.codexHome != old.codexHome {
             unresolvedCwds = []
             history.reopen(LedgerConfiguration(settings: updated))
+            storage.foldersChanged()
         } else if updated.localModelPatterns != old.localModelPatterns || updated.referenceModel != old.referenceModel
                     || updated.priceAliases != old.priceAliases || updated.customPrices != old.customPrices {
             history.updatePricing(localModelPatterns: updated.localModelPatterns, referenceModel: updated.referenceModel,
@@ -763,6 +778,7 @@ extension AppModel {
         model.hotKey.show(status: .registered(PreviewData.settings.paletteHotKey))
         model.projectEdits.show(PreviewData.projectEdits(now: now))
         model.connections.show(statuses: PreviewData.connectionStatuses, notices: PreviewData.connectionNotices)
+        model.storage.show(PreviewData.storage(now: now))
         #if Sparkle
         model.updates.showPreview(enabled: true)
         #endif

@@ -39,6 +39,25 @@ public actor StoreReader {
         return result
     }
 
+    public func sessionLabels(for keys: [SessionKey]) throws -> [SessionKey: StoredSessionLabel] {
+        var result: [SessionKey: StoredSessionLabel] = [:]
+        for (source, ids) in Dictionary(grouping: keys, by: \.source) {
+            let rows = try db.query("""
+                SELECT id, title, cwd, last_at FROM sessions
+                WHERE source = ? AND lower(id) IN (SELECT lower(value) FROM json_each(?))
+                """, [source.rawValue, Self.jsonArray(ids.map(\.id))]) { row in
+                StoredSessionLabel(key: SessionKey(source: source, id: row.text(0)),
+                                   title: row.optionalText(1).flatMap { $0.isEmpty ? nil : $0 },
+                                   cwd: row.optionalText(2).flatMap { $0.isEmpty ? nil : $0 },
+                                   lastAt: row.optionalDouble(3).map(Date.init(timeIntervalSince1970:)))
+            }
+            for label in rows {
+                for key in ids where key.id.lowercased() == label.key.id.lowercased() { result[key] = label }
+            }
+        }
+        return result
+    }
+
     public func totalsBySource(in range: DateInterval, scope: MacScope = .thisMac) throws -> [AgentSource: LedgerTotals] {
         let rows = Self.rows(scope, where: "ts >= ? AND ts < ?", Self.bounds(range))
         let found = try db.query("""

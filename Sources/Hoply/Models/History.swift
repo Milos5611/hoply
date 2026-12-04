@@ -578,6 +578,9 @@ final class History {
         sessionsOffset = 0
         autoSelect = false
         page = .sessions
+        if ledger == nil, let found = sessionList?.sessions.first(where: { $0.key == key }) {
+            selectedSession = found
+        }
         if isDashboardVisible { reload(.sessions) }
     }
 
@@ -855,6 +858,8 @@ final class History {
                 guard generation == pageGeneration[page] else { return }
                 localModelLoadedAt = now
                 if data != localModel { localModel = data }
+            case .storage:
+                return
             }
         } catch {
             note = "Reading history failed: \(Self.describe(error))"

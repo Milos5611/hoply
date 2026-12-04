@@ -27,7 +27,13 @@ struct DashboardView: View {
             NavigationSplitView(columnVisibility: $columns) {
                 List(selection: selection) {
                     Section("History") {
-                        ForEach(DashboardPage.allCases) { page in
+                        ForEach(DashboardPage.historyPages) { page in
+                            Label(page.title, systemImage: page.symbol)
+                                .tag(page)
+                        }
+                    }
+                    Section("This Mac") {
+                        ForEach(DashboardPage.macPages) { page in
                             Label(page.title, systemImage: page.symbol)
                                 .tag(page)
                         }
@@ -66,6 +72,7 @@ struct DashboardView: View {
             case .spending: SpendingPage()
             case .localModel: LocalModelPage()
             case .limits: LimitsPage()
+            case .storage: StoragePage()
             }
         }
         .frame(minWidth: 760, maxWidth: .infinity, minHeight: 560, maxHeight: .infinity, alignment: .topLeading)
@@ -84,12 +91,26 @@ private struct PlainSidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("History")
+            section("History", DashboardPage.historyPages)
+            section("This Mac", DashboardPage.macPages)
+                .padding(.top, 12)
+            Spacer()
+            SidebarStatus()
+                .padding(.horizontal, -6)
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 18)
+        .background(Card(padding: 0) { Color.clear })
+    }
+
+    private func section(_ title: String, _ pages: [DashboardPage]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 10)
                 .padding(.bottom, 4)
-            ForEach(DashboardPage.allCases) { page in
+            ForEach(pages) { page in
                 Label(page.title, systemImage: page.symbol)
                     .font(.system(size: 13))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -98,13 +119,7 @@ private struct PlainSidebar: View {
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(Color.primary.opacity(selection == page ? 0.10 : 0)))
             }
-            Spacer()
-            SidebarStatus()
-                .padding(.horizontal, -6)
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 18)
-        .background(Card(padding: 0) { Color.clear })
     }
 }
 

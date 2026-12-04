@@ -123,7 +123,7 @@ enum Format {
     }
 
     static func bytes(_ count: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: count, countStyle: .file)
+        count.formatted(.byteCount(style: .file).locale(Locale(identifier: "en_US")))
     }
 
     static func percent(_ fraction: Double) -> String {

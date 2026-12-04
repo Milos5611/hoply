@@ -192,6 +192,7 @@ extension AppModel {
         history.reopen(LedgerConfiguration(settings: settings))
         connections.refresh()
         iCloudLink.changed()
+        storage.foldersChanged()
     }
 
     private func reopenPanel(settings: Bool) {

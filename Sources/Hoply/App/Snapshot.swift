@@ -146,6 +146,7 @@ enum Snapshot {
                     case .spending: 1_420
                     case .limits: 1_520
                     case .localModel: 1_560
+                    case .storage: 1_280
                     default: 760
                     }
                     try render(DashboardView(plainSidebar: true).frame(width: 1180, height: height),
@@ -400,6 +401,10 @@ enum Snapshot {
         sample.history.show(resumable, page: .sessions)
         try render(DashboardView(plainSidebar: true).environment(\.edition, store).frame(width: 1180, height: 1_000),
                    model: sample, appearance: looks, to: file("dashboard-session-resume"))
+        sample.storage.show(PreviewData.storeStorage(now: now))
+        sample.history.show(PreviewData.history(now: now), page: .storage)
+        try render(DashboardView(plainSidebar: true).environment(\.edition, store).frame(width: 1180, height: 860),
+                   model: sample, appearance: looks, to: file("dashboard-storage"))
     }
 
     private static func render(_ view: some View, model: AppModel, appearance: NSAppearance?,
