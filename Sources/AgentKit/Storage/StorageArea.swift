@@ -39,6 +39,8 @@ public struct StorageArea: Identifiable, Hashable, Sendable {
         case codexTemp
         case codexCache
         case codexPackages
+        case antigravityBrain
+        case antigravityLogs
     }
 
     public let id: ID
@@ -58,6 +60,7 @@ public struct StorageArea: Identifiable, Hashable, Sendable {
             return .claudeCode
         case .copilotSessionState, .copilotLogs: return .copilotCLI
         case .codexSessions, .codexTemp, .codexCache, .codexPackages: return .codexCLI
+        case .antigravityBrain, .antigravityLogs: return .antigravityCLI
         }
     }
 
@@ -65,6 +68,7 @@ public struct StorageArea: Identifiable, Hashable, Sendable {
         switch agent {
         case .copilotCLI: return .copilot
         case .codexCLI: return .codex
+        case .antigravityCLI: return .gemini
         default: return .claude
         }
     }
@@ -74,10 +78,10 @@ public struct StorageArea: Identifiable, Hashable, Sendable {
     public var kind: StorageKind {
         switch id {
         case .claudeScratchpads, .claudeJobs: return .scratch
-        case .claudeProjects, .copilotSessionState, .codexSessions: return .history
+        case .claudeProjects, .copilotSessionState, .codexSessions, .antigravityBrain: return .history
         case .claudeFileHistory: return .checkpoints
         case .claudeShellSnapshots, .claudePasteCache, .codexTemp, .codexCache: return .cache
-        case .copilotLogs: return .logs
+        case .copilotLogs, .antigravityLogs: return .logs
         case .claudeBackups: return .backups
         case .codexPackages: return .program
         }
@@ -98,6 +102,8 @@ public struct StorageArea: Identifiable, Hashable, Sendable {
         case .codexTemp: return "Temporary files"
         case .codexCache: return "Cache"
         case .codexPackages: return "Program"
+        case .antigravityBrain: return "Conversations"
+        case .antigravityLogs: return "Logs"
         }
     }
 
@@ -108,7 +114,7 @@ public struct StorageArea: Identifiable, Hashable, Sendable {
     public var sessionDepth: Int? {
         switch id {
         case .claudeScratchpads, .claudeProjects: return 2
-        case .claudeFileHistory, .copilotSessionState: return 1
+        case .claudeFileHistory, .copilotSessionState, .antigravityBrain: return 1
         case .codexSessions: return 4
         default: return nil
         }
@@ -132,7 +138,7 @@ public struct StorageArea: Identifiable, Hashable, Sendable {
         case .codexSessions:
             if depth <= 3 { return Self.isNumber(last) && components.allSatisfy(Self.isNumber) ? .date : .item }
             return depth == 4 && sessionKey(of: components) != nil ? .session : .item
-        case .claudeFileHistory, .copilotSessionState:
+        case .claudeFileHistory, .copilotSessionState, .antigravityBrain:
             return depth == 1 && sessionKey(of: components) != nil ? .session : .item
         default:
             return .item
@@ -169,6 +175,9 @@ public struct StorageArea: Identifiable, Hashable, Sendable {
             guard components.dropLast().allSatisfy(Self.isNumber), name.hasPrefix("rollout-"), name.hasSuffix(".jsonl"),
                   let thread = CodexRolloutState.threadID(fromPath: name) else { return nil }
             return SessionKey(source: .codexCLI, id: thread)
+        case .antigravityBrain:
+            guard ResumeScript.isPlausibleSessionID(name) else { return nil }
+            return SessionKey(source: .antigravityCLI, id: name)
         default:
             return nil
         }

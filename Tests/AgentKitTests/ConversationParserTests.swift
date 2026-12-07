@@ -119,7 +119,7 @@ final class ConversationParserTests: XCTestCase {
     }
 
     func testOnlyAgentsWithTranscriptsAreSupported() throws {
-        XCTAssertEqual(ConversationParser.agents, [.claudeCode, .codexCLI, .copilotCLI])
+        XCTAssertEqual(ConversationParser.agents, [.claudeCode, .codexCLI, .copilotCLI, .antigravityCLI])
         XCTAssertNil(ConversationParser.messages(.qwenCode, lines: [Data("{}".utf8)]))
         XCTAssertNil(ConversationParser.messages(.copilotIDE, lines: []))
         XCTAssertEqual(ConversationParser.messages(.claudeCode, lines: [Data("not json".utf8)]), [])

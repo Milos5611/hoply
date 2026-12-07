@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ConversationParser {
-    public static let agents: [AgentSource] = [.claudeCode, .codexCLI, .copilotCLI]
+    public static let agents: [AgentSource] = [.claudeCode, .codexCLI, .copilotCLI, .antigravityCLI]
 
     public static func messages<Lines: Sequence>(_ source: AgentSource, lines: Lines, cwd: String? = nil)
         -> [RemoteTranscript.Message]? where Lines.Element == Data {
@@ -9,6 +9,7 @@ public enum ConversationParser {
         case .claudeCode: ClaudeConversation.messages(lines, cwd: cwd)
         case .codexCLI: CodexConversation.messages(lines, cwd: cwd)
         case .copilotCLI: CopilotConversation.messages(lines, cwd: cwd)
+        case .antigravityCLI: AntigravityConversation.messages(lines, cwd: cwd)
         case .copilotIDE, .qwenCode: nil
         }
     }

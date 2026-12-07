@@ -35,7 +35,7 @@ struct SampleDataOfferCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("No agent sessions yet")
                         .font(.system(size: 13, weight: .medium))
-                    Text("Sessions, usage and costs show up here once Claude Code, Codex or Copilot runs with Hoply connected. Until then, look around with made-up data.")
+                    Text("Sessions, usage and costs show up here once Claude Code, Codex, Antigravity or Copilot runs with Hoply connected. Until then, look around with made-up data.")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

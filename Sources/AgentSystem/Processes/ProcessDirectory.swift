@@ -16,6 +16,15 @@ public enum ProcessDirectory {
         return path.isEmpty || path == "/" ? nil : path
     }
 
+    // Gone only when the kernel says so (ESRCH) or the pid now names a process started after `seen`; a process the
+    // sandbox won't let Hoply look at counts as running, so the session waits for the 4 h sweep instead.
+    public static func isRunning(_ pid: Int32, seen: Date) -> Bool {
+        guard pid > 1 else { return false }
+        if kill(pid, 0) != 0, errno == ESRCH { return false }
+        if let started = startTime(of: pid), started > seen.addingTimeInterval(1) { return false }
+        return true
+    }
+
     public static func startTime(of pid: Int32) -> Date? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)

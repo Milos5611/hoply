@@ -174,6 +174,14 @@ public actor Store {
         try db.run("UPDATE ingest_cursors SET offset = 0, size = 0, head_hash = 0 WHERE source = ?", [source.rawValue])
     }
 
+    public func places(source: AgentSource) throws -> (cwds: [String: String], unplaced: Set<String>) {
+        let rows = try db.query("SELECT id, cwd FROM sessions WHERE source = ? AND cwd IS NOT NULL AND cwd <> ''",
+                                [source.rawValue]) { ($0.text(0), $0.text(1)) }
+        let unplaced = try db.query("SELECT DISTINCT session_id FROM usage WHERE source = ? AND project_id IS NULL",
+                                    [source.rawValue]) { $0.text(0) }
+        return (Dictionary(rows, uniquingKeysWith: { _, last in last }), Set(unplaced))
+    }
+
     @discardableResult
     public func setPricing(_ table: PricingTable) throws -> Int {
         pricing = table

@@ -90,7 +90,11 @@ public struct HubRouter: Sendable {
         if source == .claudeCode, json["cursor_version"] != nil {
             return Outcome(response: .json(), events: [], note: nil)
         }
-        let events = HookMapper.events(source: source, eventName: eventName, json: json, now: now)
+        var events = HookMapper.events(source: source, eventName: eventName, json: json, now: now)
+        if source.info.endsWhenProcessQuits, let pid = request.headers[HoplyEndpoint.pidHeader].flatMap(Int32.init),
+           pid > 1 {
+            for index in events.indices { events[index].processID = pid }
+        }
         let approval = PermissionApproval.request(source: source, eventName: eventName, json: json,
                                                   headers: request.headers, now: now)
         let reply = TurnReply.request(source: source, eventName: eventName, json: json, headers: request.headers,

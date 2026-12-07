@@ -10,6 +10,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var claudeConfigDir = ""
     public var copilotHome = ""
     public var codexHome = ""
+    public var geminiHome = ""
     public var quietHoursEnabled = false
     public var quietHoursStart = 22 * 60
     public var quietHoursEnd = 8 * 60
@@ -58,6 +59,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         claudeConfigDir = container.lenient(String.self, .claudeConfigDir) ?? defaults.claudeConfigDir
         copilotHome = container.lenient(String.self, .copilotHome) ?? defaults.copilotHome
         codexHome = container.lenient(String.self, .codexHome) ?? defaults.codexHome
+        geminiHome = container.lenient(String.self, .geminiHome) ?? defaults.geminiHome
         quietHoursEnabled = container.lenient(Bool.self, .quietHoursEnabled) ?? defaults.quietHoursEnabled
         quietHoursStart = container.lenient(Int.self, .quietHoursStart) ?? defaults.quietHoursStart
         quietHoursEnd = container.lenient(Int.self, .quietHoursEnd) ?? defaults.quietHoursEnd

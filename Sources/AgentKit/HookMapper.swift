@@ -3,6 +3,7 @@ import Foundation
 public enum HookMapper {
     public static func events(source: AgentSource, eventName pathEventName: String?,
                               json: [String: Any], now: Date = Date()) -> [AgentEvent] {
+        if source == .antigravityCLI { return antigravity(eventName: pathEventName, json: json, now: now) }
         let rawName = pathEventName ?? string(json, ["hook_event_name", "hookEventName", "event"]) ?? ""
         let name = normalize(rawName)
         let sessionID = string(json, ["session_id", "sessionId"]) ?? "unknown"
@@ -60,6 +61,34 @@ public enum HookMapper {
             return [make(.subagentStopped(id: agentID, type: agentType))]
         case "sessionend":
             return [make(.sessionEnded(string(json, ["reason"])))]
+        default:
+            return []
+        }
+    }
+
+    // `agy` hooks: camelCase payloads keyed by `conversationId`; no permission, question or session-end event.
+    static func antigravity(eventName pathEventName: String?, json: [String: Any], now: Date) -> [AgentEvent] {
+        let name = normalize(pathEventName ?? string(json, ["hookEventName"]) ?? "")
+        guard let sessionID = string(json, ["conversationId"]) else { return [] }
+        let key = SessionKey(source: .antigravityCLI, id: sessionID)
+        func make(_ kind: AgentEvent.Kind) -> AgentEvent {
+            AgentEvent(key: key, kind: kind, time: now, cwd: string(json, ["cwd"]), model: string(json, ["modelName"]),
+                       fromHook: true, transcriptPath: string(json, ["transcriptPath"]))
+        }
+        switch name {
+        case "sessionstart":
+            return [make(.sessionStarted)]
+        case "preinvocation":
+            // Each model call of a turn fires it; `invocationNum` starts again at 0 with every prompt.
+            let invocation = (json["invocationNum"] as? NSNumber)?.intValue ?? 0
+            return [make(invocation == 0 ? .promptSubmitted(string(json, ["lastUserInput"])) : .activity)]
+        case "posttooluse":
+            return [make(.toolFinished(string(json["toolCall"] as? [String: Any] ?? [:], ["name"])))]
+        case "stop":
+            if string(json, ["terminationReason"]) == "ERROR" {
+                return [make(.turnFailed(error: string(json, ["error"]) ?? "ERROR", message: nil))]
+            }
+            return [make(.turnFinished(nil))]
         default:
             return []
         }

@@ -17,6 +17,8 @@ public struct AgentSourceInfo: Sendable {
     public let resumeArguments: [String]?
     public let startArguments: [String]?
     public let continueArguments: [String]?
+    // No session-end hook: the session ends when the process its hooks name (`X-Hoply-Pid`) is gone.
+    public var endsWhenProcessQuits = false
 
     public func resumeArguments(sessionID: String) -> [String]? {
         resumeArguments?.map { $0.replacingOccurrences(of: Self.sessionIDPlaceholder, with: sessionID) }
@@ -39,7 +41,8 @@ extension AgentSource {
     public var info: AgentSourceInfo {
         let id = AgentSourceInfo.sessionIDPlaceholder
         let prompt = AgentSourceInfo.promptPlaceholder
-        // A prompt follows `--` or sits inside `--interactive=`, so one starting with "-" is never read as a flag.
+        // A prompt follows `--` or sits inside `--interactive=` / `--prompt-interactive=`, so one starting with "-" is
+        // never read as a flag.
         switch self {
         case .claudeCode:
             return AgentSourceInfo(displayName: "Claude Code", symbol: "asterisk",
@@ -69,6 +72,13 @@ extension AgentSource {
                                    resumeArguments: ["codex", "resume", id],
                                    startArguments: ["codex", "--", prompt],
                                    continueArguments: ["codex", "resume", id, "--", prompt])
+        case .antigravityCLI:
+            return AgentSourceInfo(displayName: "Antigravity CLI", symbol: "sparkle",
+                                   tint: .init(red: 0.26, green: 0.52, blue: 0.96), ledger: .antigravityTranscripts,
+                                   resumeArguments: ["agy", "--conversation=\(id)"],
+                                   startArguments: ["agy", "--prompt-interactive=\(prompt)"],
+                                   continueArguments: ["agy", "--conversation=\(id)", "--prompt-interactive=\(prompt)"],
+                                   endsWhenProcessQuits: true)
         }
     }
 

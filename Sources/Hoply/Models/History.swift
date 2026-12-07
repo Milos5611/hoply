@@ -99,7 +99,7 @@ final class History {
     private(set) var referenceModelHasPrice = true
     private(set) var customPricesInTable: Set<String> = []
     private(set) var priceAliasesInTable: Set<String> = []
-    private(set) var codexLimits: [LimitKind: LimitSample] = [:]
+    private(set) var agentLimits: [LimitKind: LimitSample] = [:]
     private(set) var note: String?
     private(set) var isEmpty: Bool?
 
@@ -157,9 +157,9 @@ final class History {
     @ObservationIgnored private(set) var liveTitles: [SessionKey: String] = [:]
     @ObservationIgnored var onLiveTitles: (() -> Void)?
     @ObservationIgnored var onLimits: (([LimitSample], [LimitKind: LimitSample]) -> Void)?
-    @ObservationIgnored var onCodexLimits: (() -> Void)?
+    @ObservationIgnored var onAgentLimits: (() -> Void)?
     @ObservationIgnored var onSubagents: (([SubagentActivity]) -> Void)?
-    @ObservationIgnored private var codexLimitsGeneration = 0
+    @ObservationIgnored private var agentLimitsGeneration = 0
     @ObservationIgnored private var sampleTask: Task<Void, Never>?
     // Counter resets asked for per server, and how many a later sample write has settled. A Store opened in
     // between re-seeds its baselines from the old connection's buckets, so an unsettled reset is repeated on it.
@@ -197,7 +197,7 @@ final class History {
                 week = nil
                 pendingUsage = []
                 pendingPrompts = []
-                showCodexLimits([:])
+                showAgentLimits([:])
             }
         }
     }
@@ -222,8 +222,8 @@ final class History {
         progress = IngestProgress()
         week = nil
         remoteDevices = []
-        codexLimitsGeneration += 1
-        showCodexLimits([:])
+        agentLimitsGeneration += 1
+        showAgentLimits([:])
         open(configuration)
     }
 
@@ -248,7 +248,7 @@ final class History {
         }
         let sessions = liveSessions
         writeSpans(on: ledger, touching: Set(sessions.map(\.key))) { try await ledger.trackStateSpans(of: sessions) }
-        refreshCodexLimits()
+        refreshAgentLimits()
         scheduleRefresh(after: .zero)
         onOpened?()
     }
@@ -261,7 +261,7 @@ final class History {
         }
         if !update.limits.isEmpty {
             onLimits?(update.limits, update.previousLimits)
-            refreshCodexLimits()
+            refreshAgentLimits()
         }
         if !update.subagents.isEmpty { onSubagents?(update.subagents) }
         let day = Calendar.current.startOfDay(for: Date())
@@ -276,6 +276,11 @@ final class History {
         let known = Set(liveSessions.map(\.key))
         liveSessions = sessions
         if sessions.contains(where: { !known.contains($0.key) }) { scheduleRefresh(after: .milliseconds(50)) }
+    }
+
+    func notePlaces(_ places: [SessionKey: String]) {
+        guard let ledger, !places.isEmpty else { return }
+        Task { await ledger.notePlaces(places) }
     }
 
     func tail(_ paths: Set<String>) {
@@ -379,28 +384,28 @@ final class History {
         }
     }
 
-    private func refreshCodexLimits() {
+    private func refreshAgentLimits() {
         guard let ledger else { return }
-        codexLimitsGeneration += 1
-        let generation = codexLimitsGeneration
+        agentLimitsGeneration += 1
+        let generation = agentLimitsGeneration
         Task {
             let current: [LimitKind: LimitSample]
             do {
-                current = try await ledger.currentLimitSamples(provider: .codex)
+                current = try await ledger.currentLimitSamples().filter { $0.key.provider != .claude }
             } catch {
-                note = "Reading Codex limits failed: \(Self.describe(error))"
+                note = "Reading agent limits failed: \(Self.describe(error))"
                 return
             }
-            guard generation == codexLimitsGeneration else { return }
-            showCodexLimits(current)
+            guard generation == agentLimitsGeneration else { return }
+            showAgentLimits(current)
             if isDashboardVisible, page == .limits { reload(.limits) }
         }
     }
 
-    private func showCodexLimits(_ current: [LimitKind: LimitSample]) {
-        guard current != codexLimits else { return }
-        codexLimits = current
-        onCodexLimits?()
+    private func showAgentLimits(_ current: [LimitKind: LimitSample]) {
+        guard current != agentLimits else { return }
+        agentLimits = current
+        onAgentLimits?()
     }
 
     // Chained behind pending sample writes, so the old connection's last reading still lands on its baseline.
@@ -908,7 +913,7 @@ struct HistoryPreview {
     var referenceModelHasPrice = true
     var customPricesInTable: Set<String> = []
     var priceAliasesInTable: Set<String> = []
-    var codexLimits: [LimitKind: LimitSample] = [:]
+    var agentLimits: [LimitKind: LimitSample] = [:]
     var remoteDevices: [RemoteDevice] = []
     var thisMacName: String?
 }
@@ -945,7 +950,7 @@ extension History {
         referenceModelHasPrice = preview.referenceModelHasPrice
         customPricesInTable = preview.customPricesInTable
         priceAliasesInTable = preview.priceAliasesInTable
-        codexLimits = preview.codexLimits
+        agentLimits = preview.agentLimits
         remoteDevices = preview.remoteDevices
         thisMacName = preview.thisMacName
         macScope = .all

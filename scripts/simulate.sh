@@ -41,6 +41,14 @@ CODEX_CWD="$HOME/Project/hoply"
 # Codex's rollouts are its ledger; this path is outside ~/.codex/sessions, so nothing is read from it.
 CODEX_TRANSCRIPT="${TMPDIR:-/tmp}/hoply-sim/rollout-sim-codex.jsonl"
 
+AGY_CWD="$HOME/Project/hoply-site"
+# Antigravity's transcripts are its ledger; this conversation has none under ~/.gemini/antigravity-cli/brain.
+AGY_TRANSCRIPT="${TMPDIR:-/tmp}/hoply-sim/sim-antigravity/transcript_full.jsonl"
+
+agy_hook() { # event name, extra JSON fields (start with a comma)
+  post /hooks/antigravity-cli "{\"hookEventName\":\"$1\",\"conversationId\":\"sim-antigravity\",\"rootConversationId\":\"sim-antigravity\",\"transcriptPath\":\"$AGY_TRANSCRIPT\",\"cwd\":\"$AGY_CWD\",\"workspacePaths\":[\"$AGY_CWD\"],\"modelName\":\"gemini-4-hydrogen-high\",\"lastUserInput\":\"Add an Antigravity row to the agents table\"${2:-}}"
+}
+
 codex_hook() { # event name, extra JSON fields (start with a comma)
   post /hooks/codex-cli "{\"hook_event_name\":\"$1\",\"session_id\":\"sim-codex\",\"transcript_path\":\"$CODEX_TRANSCRIPT\",\"cwd\":\"$CODEX_CWD\",\"model\":\"gpt-6.1-sol\",\"permission_mode\":\"default\"${2:-}}"
 }
@@ -61,6 +69,12 @@ codex_hook PreToolUse ',"turn_id":"sim-t1","tool_name":"Bash","tool_use_id":"sim
 step "Codex CLI is working (Bash)"
 codex_hook PermissionRequest ',"turn_id":"sim-t1","tool_name":"Bash","tool_input":{"command":"swift test"}'
 step "Codex CLI asks for permission (never held: Codex shows its own prompt)"
+
+agy_hook SessionStart
+agy_hook PreInvocation ',"invocationNum":0,"initialNumSteps":1'
+agy_hook PostToolUse ',"stepIdx":2,"error":"","toolCall":{"id":"sim-a1","name":"run_command","args":{"CommandLine":"npm run build"}}'
+agy_hook PreInvocation ',"invocationNum":1,"initialNumSteps":1'
+step "Antigravity CLI is working (run_command)"
 
 QWEN_RESOURCE="$(attr hoply.cwd stringValue "$CLAUDE_CWD")$(attr process.pid intValue $$)"
 post /v1/logs "$(otlp_log qwen-code sim-qwen qwen-code.user_prompt "$(attr prompt stringValue 'Write unit tests for the Prometheus parser')" "$QWEN_RESOURCE")"
@@ -102,6 +116,9 @@ step "Copilot CLI finished its turn"
 codex_hook PostToolUse ',"turn_id":"sim-t1","tool_name":"Bash","tool_use_id":"sim-c2"'
 codex_hook Stop ',"turn_id":"sim-t1","last_assistant_message":"Added the card; swift test passes.","stop_hook_active":false'
 step "Codex CLI finished its turn"
+
+agy_hook Stop ',"executionNum":0,"terminationReason":"NO_TOOL_CALL","error":"","fullyIdle":true,"continuationActive":false'
+step "Antigravity CLI finished its turn (it ends once this script's process, its X-Hoply-Pid, is gone)"
 
 post /hooks/claude-code "{\"hook_event_name\":\"PostToolUse\",\"session_id\":\"sim-claude\",\"transcript_path\":\"$CLAUDE_TRANSCRIPT\",\"cwd\":\"$CLAUDE_CWD\",\"tool_name\":\"Bash\"}"
 post /hooks/claude-code "{\"hook_event_name\":\"Stop\",\"session_id\":\"sim-claude\",\"transcript_path\":\"$CLAUDE_TRANSCRIPT\",\"cwd\":\"$CLAUDE_CWD\",\"last_assistant_message\":\"Middleware now refreshes tokens; all 214 tests pass.\"}"

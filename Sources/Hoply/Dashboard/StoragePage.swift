@@ -67,7 +67,7 @@ struct StoragePage: View {
 
     private func subtitle(_ storage: AgentStorage) -> String {
         guard storage.scanned else { return "What your agents keep on this Mac" }
-        return "\(Format.bytes(storage.total)) that Claude Code, Copilot CLI and Codex CLI keep on this Mac"
+        return "\(Format.bytes(storage.total)) that Claude Code, Copilot CLI, Codex CLI and Antigravity CLI keep on this Mac"
     }
 }
 
@@ -425,7 +425,7 @@ struct StorageAccessCard: View {
                         }
                     }
                 }
-                Hint("Folders for Claude Code, Copilot and Codex are allowed in Settings → Folder access. Claude Code's scratchpads sit outside your home folder and are allowed here.")
+                Hint("Folders for Claude Code, Copilot, Codex and Antigravity are allowed in Settings → Folder access. Claude Code's scratchpads sit outside your home folder and are allowed here.")
             }
         }
     }

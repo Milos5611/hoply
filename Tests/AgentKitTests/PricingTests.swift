@@ -237,7 +237,7 @@ final class PricingTests: XCTestCase {
     }
 
     func testBundledTableDecodes() {
-        XCTAssertEqual(BundledPricing.document.models.count, 35)
+        XCTAssertEqual(BundledPricing.document.models.count, 36)
         XCTAssertEqual(BundledPricing.document.webSearchPerThousand, 10)
     }
 

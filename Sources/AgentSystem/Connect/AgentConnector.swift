@@ -28,17 +28,20 @@ public struct AgentConnector: Sendable {
     public let claudeConfigDirectory: String
     public let copilotHome: String
     public let codexHome: String
+    public let geminiHome: String
     public let port: Int
     public let edition: Edition
     private let grants: FolderGrants
     private let now: @Sendable () -> Date
 
-    public init(claudeConfigDirectory: String, copilotHome: String, codexHome: String, port: Int,
-                edition: Edition = .current, grants: FolderGrants = .shared,
+    public init(claudeConfigDirectory: String, copilotHome: String, codexHome: String, geminiHome: String? = nil,
+                port: Int, edition: Edition = .current, grants: FolderGrants = .shared,
                 now: @escaping @Sendable () -> Date = { Date() }) {
         self.claudeConfigDirectory = URL(fileURLWithPath: claudeConfigDirectory).standardized.path
         self.copilotHome = URL(fileURLWithPath: copilotHome).standardized.path
         self.codexHome = URL(fileURLWithPath: codexHome).standardized.path
+        let gemini = geminiHome ?? (URL(fileURLWithPath: codexHome).deletingLastPathComponent().path + "/.gemini")
+        self.geminiHome = URL(fileURLWithPath: gemini).standardized.path
         self.port = port
         self.edition = edition
         self.grants = grants
@@ -50,6 +53,7 @@ public struct AgentConnector: Sendable {
         self.init(claudeConfigDirectory: AgentFolder.claude.path(settings: settings, environment: environment, home: home),
                   copilotHome: AgentFolder.copilot.path(settings: settings, environment: environment, home: home),
                   codexHome: AgentFolder.codex.path(settings: settings, environment: environment, home: home),
+                  geminiHome: AgentFolder.gemini.path(settings: settings, environment: environment, home: home),
                   port: settings.port, edition: edition, grants: grants)
     }
 
@@ -70,16 +74,21 @@ public struct AgentConnector: Sendable {
     public var copilotHooksDirectory: String { copilotHome + "/hooks" }
     public var copilotHooksPath: String { copilotHooksDirectory + "/" + CopilotCLIHooks.fileName }
     public var codexHooksPath: String { codexHome + "/" + CodexHooks.fileName }
+    public var antigravityConfigDirectory: String { geminiHome + "/" + AntigravityHooks.folderName }
+    public var antigravityDataDirectory: String { geminiHome + "/" + AntigravityHooks.dataFolderName }
+    public var antigravityHooksPath: String { antigravityConfigDirectory + "/" + AntigravityHooks.fileName }
     public var claudePlugin: ClaudeCodePlugin { ClaudeCodePlugin(port: port) }
     public var claudeHooks: ClaudeCodeHooks { ClaudeCodeHooks(port: port) }
     public var copilotHooks: CopilotCLIHooks { CopilotCLIHooks(port: port) }
     public var codexHooks: CodexHooks { CodexHooks(port: port) }
+    public var antigravityHooks: AntigravityHooks { AntigravityHooks(port: port) }
 
     public func configDirectory(for agent: ConnectableAgent) -> String {
         switch agent {
         case .claudeCode: return claudeConfigDirectory
         case .copilotCLI: return copilotHome
         case .codexCLI: return codexHome
+        case .antigravityCLI: return antigravityConfigDirectory
         }
     }
 
@@ -88,13 +97,15 @@ public struct AgentConnector: Sendable {
         case .claudeCode: return claudeSettingsPath
         case .copilotCLI: return copilotHooksPath
         case .codexCLI: return codexHooksPath
+        case .antigravityCLI: return antigravityHooksPath
         }
     }
 
+    // `~/.gemini` alone may be Gemini CLI's; `agy` makes its own data folder on first run.
     public func isInstalled(_ agent: ConnectableAgent) -> Bool {
         var isDirectory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: configDirectory(for: agent), isDirectory: &isDirectory)
-            && isDirectory.boolValue
+        let marker = agent == .antigravityCLI ? antigravityDataDirectory : configDirectory(for: agent)
+        return FileManager.default.fileExists(atPath: marker, isDirectory: &isDirectory) && isDirectory.boolValue
     }
 
     public func status(of agent: ConnectableAgent) -> ConnectionStatus {
@@ -128,6 +139,13 @@ public struct AgentConnector: Sendable {
             } catch {
                 return .unreadable(Self.unreadable(codexHooksPath, error).message)
             }
+        case .antigravityCLI:
+            guard let data else { return .notConnected }
+            do {
+                return antigravityHooks.status(of: try SettingsJSON.parse(data))
+            } catch {
+                return .unreadable(Self.unreadable(antigravityHooksPath, error).message)
+            }
         }
     }
 
@@ -158,6 +176,7 @@ public struct AgentConnector: Sendable {
         case .codexCLI: return try editJSON(.codexCLI) { file throws(SettingsJSONError) in
             try codexHooks.connect(file)
         }
+        case .antigravityCLI: return try editJSON(.antigravityCLI) { file in antigravityHooks.connect(file) }
         }
     }
 
@@ -168,6 +187,7 @@ public struct AgentConnector: Sendable {
         case .claudeCode: return try editJSON(.claudeCode) { settings in claudeHooks.disconnect(settings) }
         case .copilotCLI: return try disconnectCopilot()
         case .codexCLI: return try editJSON(.codexCLI) { file in codexHooks.disconnect(file) }
+        case .antigravityCLI: return try editJSON(.antigravityCLI) { file in antigravityHooks.disconnect(file) }
         }
     }
 

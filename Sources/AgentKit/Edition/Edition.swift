@@ -29,6 +29,7 @@ public enum Edition: String, CaseIterable, Sendable {
     public var needsFolderGrants: Bool { self == .appStore }
     public var opensTerminal: Bool { self == .direct }
     public var offersPhoneLaunch: Bool { opensTerminal }
+    public var runsAgentCommands: Bool { self == .direct }
 }
 
 public enum HomePath {

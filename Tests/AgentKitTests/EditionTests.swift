@@ -77,9 +77,27 @@ final class AgentFolderTests: XCTestCase {
                        "/saved/copilot")
     }
 
+    func testEveryConnectableAgentHasItsOwnFolder() {
+        for agent in ConnectableAgent.allCases {
+            XCTAssertEqual(agent.folder.agent, agent, agent.rawValue)
+        }
+        XCTAssertEqual(Set(ConnectableAgent.allCases.map(\.folder)).count, ConnectableAgent.allCases.count)
+        XCTAssertEqual(Set(AgentFolder.allCases.map(\.environmentKey)).count, AgentFolder.allCases.count,
+                       "one variable per folder")
+    }
+
     func testEachFolderBelongsToOneAgent() {
-        XCTAssertEqual(AgentFolder.allCases.map(\.agent), [.claudeCode, .codexCLI, .copilotCLI])
-        XCTAssertEqual(AgentFolder.allCases.map(\.environmentKey), ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME"])
+        XCTAssertEqual(AgentFolder.allCases.map(\.agent), [.claudeCode, .codexCLI, .copilotCLI, .antigravityCLI])
+        XCTAssertEqual(AgentFolder.allCases.map(\.environmentKey),
+                       ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "HOPLY_GEMINI_HOME"],
+                       "agy reads no variable for its folder; Hoply's own stands in")
+        XCTAssertEqual(AgentFolder.gemini.path(settings: AppSettings(), environment: ["GEMINI_CLI_HOME": "/x"],
+                                               home: "/Users/x"), "/Users/x/.gemini")
+        var saved = AppSettings()
+        saved.geminiHome = "~/demo-gemini"
+        XCTAssertEqual(AgentFolder.gemini.path(settings: saved, environment: [:], home: "/Users/x"), "/Users/x/demo-gemini")
+        XCTAssertEqual(AgentFolder.gemini.path(settings: AppSettings(), environment: ["HOPLY_GEMINI_HOME": "/scratch/g"],
+                                               home: "/Users/x"), "/scratch/g")
     }
 
     private func access(_ folder: AgentFolder, _ path: String, exists: Bool = true, edition: Edition = .appStore,

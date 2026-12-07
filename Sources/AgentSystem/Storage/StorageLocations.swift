@@ -20,7 +20,7 @@ extension StorageMap {
         }
         let scratch = StorageMap.claudeScratchRoot(uid: uid)
         self.init(claudeConfig: path(.claude), claudeScratch: scratch, copilotHome: path(.copilot),
-                  codexHome: path(.codex), claudeScratchTrusted: StorageMap.isOwnedFolder(scratch, uid: uid))
+                  codexHome: path(.codex), geminiHome: path(.gemini), claudeScratchTrusted: StorageMap.isOwnedFolder(scratch, uid: uid))
     }
 
     // Anyone can create this name in sticky /private/tmp before Claude does: never resolve it, never trust a link.

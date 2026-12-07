@@ -8,7 +8,7 @@ extension PreviewData {
     static let readyUpdate = PendingUpdate(version: updateVersion, stage: .ready)
 
     static let connectionStatuses: [ConnectableAgent: ConnectionStatus] = [
-        .claudeCode: .connected, .copilotCLI: .notInstalled, .codexCLI: .notConnected,
+        .claudeCode: .connected, .copilotCLI: .notInstalled, .codexCLI: .notConnected, .antigravityCLI: .connected,
     ]
 
     static var connectionNotices: [ConnectableAgent: AgentConnections.Notice] {
@@ -18,12 +18,12 @@ extension PreviewData {
     }
 
     static let connectionsToUpdate: [ConnectableAgent: ConnectionStatus] = [
-        .claudeCode: .outdated, .copilotCLI: .notConnected, .codexCLI: .connected,
+        .claudeCode: .outdated, .copilotCLI: .notConnected, .codexCLI: .connected, .antigravityCLI: .connected,
     ]
 
     static let connectionsUnreadable: [ConnectableAgent: ConnectionStatus] = [
         .claudeCode: .unreadable("~/.claude/settings.json is not valid JSON (Unexpected character '}' around line 14, column 3.); fix it first."),
-        .copilotCLI: .connected, .codexCLI: .notInstalled,
+        .copilotCLI: .connected, .codexCLI: .notInstalled, .antigravityCLI: .notInstalled,
     ]
 
     static var connectionFailure: [ConnectableAgent: AgentConnections.Notice] {
@@ -31,15 +31,16 @@ extension PreviewData {
     }
 
     static let awayOneOutdated: [ConnectableAgent: ConnectionStatus] = [
-        .claudeCode: .connected, .copilotCLI: .outdated, .codexCLI: .connected,
+        .claudeCode: .connected, .copilotCLI: .outdated, .codexCLI: .connected, .antigravityCLI: .connected,
     ]
 
     static let awayTwoOutdated: [ConnectableAgent: ConnectionStatus] = [
-        .claudeCode: .outdated, .copilotCLI: .outdated, .codexCLI: .connected,
+        .claudeCode: .outdated, .copilotCLI: .outdated, .codexCLI: .connected, .antigravityCLI: .connected,
     ]
 
     static let connectionsNone: [ConnectableAgent: ConnectionStatus] = [
         .claudeCode: .notConnected, .copilotCLI: .notConnected, .codexCLI: .notConnected,
+        .antigravityCLI: .notConnected,
     ]
 
     static func folder(_ name: String) -> String { "\(home)/\(name)" }
@@ -47,15 +48,17 @@ extension PreviewData {
     static let storeFirstRunStatuses: [ConnectableAgent: ConnectionStatus] = [.copilotCLI: .notInstalled]
 
     static var storeFirstRunAccess: [AgentFolder: FolderAccess] {
-        [.claude: .missing, .codex: .missing, .copilot: .notFound]
+        [.claude: .missing, .codex: .missing, .copilot: .notFound, .gemini: .missing]
     }
 
     static let storeFirstRunProblems: [ConnectableAgent: AgentConnectorError.Kind] = [
         .claudeCode: .needsFolderAccess(.claude), .codexCLI: .needsFolderAccess(.codex),
+        .antigravityCLI: .needsFolderAccess(.gemini),
     ]
 
     static var storeFolderAccess: [AgentFolder: FolderAccess] {
-        [.claude: .granted(home), .codex: .granted(home), .copilot: .readOnly(folder(".copilot"))]
+        [.claude: .granted(home), .codex: .granted(home), .copilot: .readOnly(folder(".copilot")),
+         .gemini: .granted(home)]
     }
 
     static var storeFolderNotices: [AgentFolder: AgentConnections.Notice] {
@@ -67,12 +70,14 @@ extension PreviewData {
     }
 
     static var storeSetupAccess: [AgentFolder: FolderAccess] {
-        [.claude: .granted(folder(".claude")), .codex: .missing, .copilot: .readOnly(folder(".copilot"))]
+        [.claude: .granted(folder(".claude")), .codex: .missing, .copilot: .readOnly(folder(".copilot")),
+         .gemini: .missing]
     }
 
     static var storeSetupProblems: [ConnectableAgent: AgentConnectorError.Kind] {
         [.claudeCode: .linkOutsideGrant(.claude, target: folder("dotfiles/claude/settings.json"), allow: home),
-         .codexCLI: .needsFolderAccess(.codex), .copilotCLI: .needsFolderAccess(.copilot)]
+         .codexCLI: .needsFolderAccess(.codex), .copilotCLI: .needsFolderAccess(.copilot),
+         .antigravityCLI: .needsFolderAccess(.gemini)]
     }
 
     static var storeSetupNotices: [ConnectableAgent: AgentConnections.Notice] {
@@ -82,17 +87,18 @@ extension PreviewData {
     }
 
     static let storeConnectedStatuses: [ConnectableAgent: ConnectionStatus] = [
-        .claudeCode: .connected, .codexCLI: .connected, .copilotCLI: .connected,
+        .claudeCode: .connected, .codexCLI: .connected, .copilotCLI: .connected, .antigravityCLI: .connected,
     ]
 
     static var storeConnectedAccess: [AgentFolder: FolderAccess] {
-        [.claude: .granted(home), .codex: .granted(home), .copilot: .granted(home)]
+        [.claude: .granted(home), .codex: .granted(home), .copilot: .granted(home), .gemini: .granted(home)]
     }
 
     static var storeConnectedNotices: [ConnectableAgent: AgentConnections.Notice] {
         [.codexCLI: AgentConnections.Notice(
             text: "Run /hooks in Codex and trust Hoply's hooks, then restart running sessions.",
             detail: "The previous file was backed up to ~/.codex/hooks.json.hoply-backup-20261117101500."),
-         .copilotCLI: AgentConnections.Notice(text: "Restart running Copilot CLI sessions to load the hooks.")]
+         .copilotCLI: AgentConnections.Notice(text: "Restart running Copilot CLI sessions to load the hooks."),
+         .antigravityCLI: AgentConnections.Notice(text: "Restart running Antigravity CLI sessions to load the hooks.")]
     }
 }

@@ -20,6 +20,7 @@ public actor ConversationReader {
     private let claude: ClaudeTranscriptIngester?
     private let codex: CodexRolloutIngester?
     private let copilot: CopilotEventsIngester?
+    private let antigravity: AntigravityTranscriptIngester?
     private let store: StoreReader?
     private let maxBytes: Int
     private var located: [String: Location] = [:]
@@ -31,17 +32,21 @@ public actor ConversationReader {
             ? ClaudeTranscriptIngester(configDirectory: configuration.claudeConfigDirectory) : nil
         let codex = folders.contains(.codex) ? configuration.codexHome.map { CodexRolloutIngester(home: $0) } : nil
         let copilot = folders.contains(.copilot) ? CopilotEventsIngester(home: configuration.copilotHome) : nil
+        let antigravity = folders.contains(.gemini)
+            ? configuration.geminiHome.map { AntigravityTranscriptIngester(home: $0) } : nil
         agents = ConversationParser.agents.filter { source in
             switch source {
             case .claudeCode: claude != nil
             case .codexCLI: codex != nil
             case .copilotCLI: copilot != nil
+            case .antigravityCLI: antigravity != nil
             case .copilotIDE, .qwenCode: false
             }
         }
         self.claude = claude
         self.codex = codex
         self.copilot = copilot
+        self.antigravity = antigravity
         self.store = store
         self.maxBytes = maxBytes
     }
@@ -112,6 +117,8 @@ public actor ConversationReader {
             if let path, let workspace = copilot?.workspace(forEventsFile: path)?.cwd, !workspace.isEmpty {
                 cwd = workspace
             }
+        case .antigravityCLI:
+            path = antigravityPath(key.id)
         case .copilotIDE, .qwenCode:
             path = nil
         }
@@ -150,6 +157,13 @@ public actor ConversationReader {
         guard ResumeScript.isPlausibleSessionID(id) else { return nil }
         let thread = id.lowercased()
         return codex.discover().first { CodexRolloutState.threadID(fromPath: $0.path) == thread }?.path
+    }
+
+    // `transcript_full.jsonl` keeps whole replies; `transcript.jsonl` cuts long fields.
+    private func antigravityPath(_ id: String) -> String? {
+        guard let antigravity, ResumeScript.isPlausibleSessionID(id) else { return nil }
+        return [antigravity.fullTranscriptPath(conversationID: id), antigravity.transcriptPath(conversationID: id)]
+            .first { FileTailer.status(of: $0) != nil }
     }
 
     private func copilotPath(_ id: String) -> String? {

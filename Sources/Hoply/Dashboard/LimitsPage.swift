@@ -12,13 +12,14 @@ struct LimitsPage: View {
         let now = clock.now
         let live = model.claudeLimits
         let windows = claudeWindows(data, now: now)
-        let codex = codexWindows(data)
+        let codex = agentWindows(data, provider: .codex)
+        let antigravity = agentWindows(data, provider: .antigravity)
         let extras = model.settings.claudeLimitsEnabled && (live?.extraUsage != nil || live?.spend != nil) ? live : nil
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                PageHeader(title: "Limits", subtitle: "Claude and Codex plan windows, and Copilot premium requests")
+                PageHeader(title: "Limits", subtitle: "Claude, Codex and Antigravity plan windows, and Copilot premium requests")
                 HistoryBanner()
-                if !codex.isEmpty {
+                if !codex.isEmpty || !antigravity.isEmpty {
                     LimitsProviderHeader(provider: .claude, detail: "Read with Claude Code's login every 3 minutes")
                 }
                 if !model.settings.claudeLimitsEnabled {
@@ -36,6 +37,12 @@ struct LimitsPage: View {
                                          detail: "From Codex's session files: no login, no network")
                         .padding(.top, 6)
                     LimitWindowGrid(windows: codex, spend: data?.windowSpend ?? [:], live: nil, now: now)
+                }
+                if !antigravity.isEmpty {
+                    LimitsProviderHeader(provider: .antigravity,
+                                         detail: "Read with agy usage while Antigravity is in use")
+                        .padding(.top, 6)
+                    LimitWindowGrid(windows: antigravity, spend: data?.windowSpend ?? [:], live: nil, now: now)
                 }
                 if model.settings.claudeLimitsEnabled || !(data?.samples.isEmpty ?? true) {
                     LimitHistoryCard(data: data, now: now)
@@ -64,10 +71,10 @@ struct LimitsPage: View {
         return projections.keys.sorted().compactMap { projections[$0] }
     }
 
-    // Only the windows Codex still reports; once the page has loaded, a reading older than the projections'
-    // lookback has no card, so a Codex left unused for weeks doesn't keep a stale section.
-    private func codexWindows(_ data: LimitsData?) -> [LimitsProjection] {
-        let current = model.history.codexLimits
+    // Only the windows the agent still reports; once the page has loaded, a reading older than the projections'
+    // lookback has no card, so an agent left unused for weeks doesn't keep a stale section.
+    private func agentWindows(_ data: LimitsData?, provider: LimitProvider) -> [LimitsProjection] {
+        let current = model.history.agentLimits.filter { $0.key.provider == provider }
         return current.keys.sorted().compactMap { kind in
             guard let data else { return current[kind].flatMap { LimitsProjection(samples: [$0]) } }
             return data.projections[kind]
@@ -75,7 +82,7 @@ struct LimitsPage: View {
     }
 
     private var codexPlan: String? {
-        Format.codexPlan(model.history.codexLimits.values.max { $0.ts < $1.ts }?.plan)
+        Format.codexPlan(model.history.agentLimits.filter { $0.key.provider == .codex }.values.max { $0.ts < $1.ts }?.plan)
     }
 }
 
@@ -133,6 +140,7 @@ private struct LimitWindowGrid: View {
 
 enum LimitsStyle {
     static func color(_ kind: LimitKind) -> Color {
+        if kind.provider == .antigravity { return SourceBadge.color(for: .antigravityCLI) }
         if kind.provider == .codex {
             if kind.isModelScoped { return scopedColor(kind) }
             if isShort(kind) { return Color(red: 0.06, green: 0.64, blue: 0.5) }
@@ -496,6 +504,7 @@ struct LimitHistoryCard: View {
         switch provider {
         case .claude: return "No readings yet. Hoply stores one every 3 minutes while it runs."
         case .codex: return "No readings in this range. Codex writes them to its session files as you use it."
+        case .antigravity: return "No readings in this range. Hoply asks agy for them while you use it."
         }
     }
 }

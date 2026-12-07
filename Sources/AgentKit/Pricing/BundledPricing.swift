@@ -39,7 +39,8 @@ enum BundledPricing {
         "gpt-5.1-codex": { "input": 1.25, "output": 10, "cacheRead": 0.125, "cacheWrite5m": 1.25, "cacheWrite1h": 1.25 },
         "gpt-5": { "input": 1.25, "output": 10, "cacheRead": 0.125, "cacheWrite5m": 1.25, "cacheWrite1h": 1.25 },
         "gpt-5-codex": { "input": 1.25, "output": 10, "cacheRead": 0.125, "cacheWrite5m": 1.25, "cacheWrite1h": 1.25 },
-        "gpt-5-mini": { "input": 0.25, "output": 2, "cacheRead": 0.025, "cacheWrite5m": 0.25, "cacheWrite1h": 0.25 }
+        "gpt-5-mini": { "input": 0.25, "output": 2, "cacheRead": 0.025, "cacheWrite5m": 0.25, "cacheWrite1h": 0.25 },
+        "gemini-4-hydrogen": { "input": 1.5, "output": 7.5, "cacheRead": 0.075 }
       }
     }
     """#

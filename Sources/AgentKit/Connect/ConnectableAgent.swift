@@ -4,6 +4,7 @@ public enum ConnectableAgent: String, CaseIterable, Codable, Identifiable, Senda
     case claudeCode = "claude-code"
     case copilotCLI = "copilot-cli"
     case codexCLI = "codex-cli"
+    case antigravityCLI = "antigravity-cli"
 
     public var id: String { rawValue }
 
@@ -12,6 +13,7 @@ public enum ConnectableAgent: String, CaseIterable, Codable, Identifiable, Senda
         case .claudeCode: return .claudeCode
         case .copilotCLI: return .copilotCLI
         case .codexCLI: return .codexCLI
+        case .antigravityCLI: return .antigravityCLI
         }
     }
 
@@ -34,6 +36,7 @@ public enum ConnectionStatus: Equatable, Sendable {
 
 public enum HoplyEndpoint {
     public static let defaultPort = 4318
+    public static let pidHeader = "x-hoply-pid"
 
     public static func baseURL(port: Int) -> String { "http://127.0.0.1:\(port)" }
 

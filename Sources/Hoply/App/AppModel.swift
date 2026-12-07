@@ -73,9 +73,9 @@ final class AppModel {
                         limits: limitSamples, localModelPatterns: settings.localModelPatterns, now: clock.now)
     }
     var limitSamples: [LimitSample] {
-        let codex = Array(history.codexLimits.values)
-        guard let claudeLimits, let claudeLimitsFetchedAt else { return codex }
-        return claudeLimits.samples(at: claudeLimitsFetchedAt) + codex
+        let agents = Array(history.agentLimits.values)
+        guard let claudeLimits, let claudeLimitsFetchedAt else { return agents }
+        return claudeLimits.samples(at: claudeLimitsFetchedAt) + agents
     }
     var defaultEditor: Editor? {
         editors.first { $0.id == defaultEditorID } ?? editors.first
@@ -179,8 +179,8 @@ final class AppModel {
         history.setThisMacName(CloudLink.deviceName)
         history.onLiveModels = { [weak self] in self?.applyLiveModels() }
         history.onLiveTitles = { [weak self] in self?.applyLiveTitles() }
-        history.onLimits = { [weak self] samples, previous in self?.codexLimitsRead(samples, previous: previous) }
-        history.onCodexLimits = { [weak self] in self?.checkLimitedSessions(now: Date()) }
+        history.onLimits = { [weak self] samples, previous in self?.agentLimitsRead(samples, previous: previous) }
+        history.onAgentLimits = { [weak self] in self?.checkLimitedSessions(now: Date()) }
         history.onSubagents = { [weak self] activity in self?.applySubagents(activity) }
         projectEdits.onEdited = { [weak self] in self?.projectsEdited() }
         history.open(LedgerConfiguration(settings: settings))
@@ -230,6 +230,8 @@ final class AppModel {
         releaseApprovals(PermissionApproval.answered(approvals, by: events))
         releaseReplies(TurnReply.answered(replies, by: events))
         history.tail(Set(events.compactMap(\.transcriptPath)))
+        history.notePlaces(Dictionary(events.filter(\.fromHook).compactMap { event in event.cwd.map { (event.key, $0) } },
+                                      uniquingKeysWith: { _, last in last }))
         let copilotSessions = Set(events.filter { $0.key.source == .copilotCLI && $0.fromHook }.map(\.key.id))
         if !copilotSessions.isEmpty {
             history.pollCopilot(sessions: copilotSessions)
@@ -350,7 +352,7 @@ final class AppModel {
 
     private func tick() {
         let now = Date()
-        let sweep = board.sweep(now: now)
+        let sweep = board.sweep(now: now, isRunning: ProcessDirectory.isRunning)
         for change in sweep.changes {
             perform(policy.sessionChanged(change, project: project(of: change.session), now: now))
         }
@@ -590,7 +592,7 @@ final class AppModel {
         checkLimitedSessions(now: Date())
     }
 
-    private func codexLimitsRead(_ samples: [LimitSample], previous: [LimitKind: LimitSample]) {
+    private func agentLimitsRead(_ samples: [LimitSample], previous: [LimitKind: LimitSample]) {
         perform(policy.limitsUpdated(samples, previous: previous, now: Date()))
     }
 
@@ -663,14 +665,15 @@ final class AppModel {
             notifier.requestAuthorization()
         }
         if updated.port != old.port || updated.claudeConfigDir != old.claudeConfigDir
-            || updated.copilotHome != old.copilotHome || updated.codexHome != old.codexHome {
+            || updated.copilotHome != old.copilotHome || updated.codexHome != old.codexHome
+            || updated.geminiHome != old.geminiHome {
             connections.settingsChanged()
         }
         if updated.copilotHome != old.copilotHome {
             setReplyReader(for: updated)
         }
         if updated.claudeConfigDir != old.claudeConfigDir || updated.copilotHome != old.copilotHome
-            || updated.codexHome != old.codexHome {
+            || updated.codexHome != old.codexHome || updated.geminiHome != old.geminiHome {
             unresolvedCwds = []
             history.reopen(LedgerConfiguration(settings: updated))
             storage.foldersChanged()

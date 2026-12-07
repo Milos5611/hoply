@@ -4,6 +4,7 @@ public enum AgentFolder: String, CaseIterable, Codable, Identifiable, Sendable {
     case claude
     case codex
     case copilot
+    case gemini
 
     public var id: String { rawValue }
 
@@ -12,6 +13,7 @@ public enum AgentFolder: String, CaseIterable, Codable, Identifiable, Sendable {
         case .claude: return .claudeCode
         case .codex: return .codexCLI
         case .copilot: return .copilotCLI
+        case .gemini: return .antigravityCLI
         }
     }
 
@@ -22,6 +24,7 @@ public enum AgentFolder: String, CaseIterable, Codable, Identifiable, Sendable {
         case .claude: return ".claude"
         case .codex: return ".codex"
         case .copilot: return ".copilot"
+        case .gemini: return ".gemini"
         }
     }
 
@@ -30,6 +33,17 @@ public enum AgentFolder: String, CaseIterable, Codable, Identifiable, Sendable {
         case .claude: return "CLAUDE_CONFIG_DIR"
         case .codex: return "CODEX_HOME"
         case .copilot: return "COPILOT_HOME"
+        case .gemini: return Self.geminiEnvironmentKey
+        }
+    }
+
+    // `agy` reads no variable for its folder; this one is Hoply's own, for scratch and demo runs.
+    public static let geminiEnvironmentKey = "HOPLY_GEMINI_HOME"
+
+    public var hasHoplyOnlyVariable: Bool {
+        switch self {
+        case .claude, .codex, .copilot: return false
+        case .gemini: return true
         }
     }
 
@@ -38,6 +52,7 @@ public enum AgentFolder: String, CaseIterable, Codable, Identifiable, Sendable {
         case .claude: return settings.claudeConfigDir
         case .codex: return settings.codexHome
         case .copilot: return settings.copilotHome
+        case .gemini: return settings.geminiHome
         }
     }
 
@@ -62,6 +77,7 @@ extension ConnectableAgent {
         case .claudeCode: return .claude
         case .codexCLI: return .codex
         case .copilotCLI: return .copilot
+        case .antigravityCLI: return .gemini
         }
     }
 }

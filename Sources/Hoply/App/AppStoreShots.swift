@@ -126,7 +126,7 @@ enum AppStoreShots {
             // An offscreen window is never key, so prominent buttons would draw in their inactive grey.
             .environment(\.controlActiveState, .key))
         host.frame = NSRect(origin: .zero, size: points)
-        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        let window = SnapshotWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: .aqua)
         window.contentView = host
         window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))

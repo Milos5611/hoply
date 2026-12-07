@@ -201,9 +201,9 @@ struct NoticeLine: View {
 }
 
 enum FolderAccessText {
-    static let why = "Hoply runs in the Mac App Store sandbox, so it sees Claude Code's, Codex's and Copilot's folders only once you allow them. It reads them for your sessions, token usage and costs, and adds its hooks there when you connect an agent."
+    static let why = "Hoply runs in the Mac App Store sandbox, so it sees Claude Code's, Codex's, Antigravity's and Copilot's folders only once you allow them. It reads them for your sessions, token usage and costs, and adds its hooks there when you connect an agent."
 
-    static let noneInstalled = "Hoply shows sessions, token usage and costs from Claude Code, Codex and Copilot. None of them is installed on this Mac yet; once one is, connect it in Settings → Agents."
+    static let noneInstalled = "Hoply shows sessions, token usage and costs from Claude Code, Codex, Antigravity and Copilot. None of them is installed on this Mac yet; once one is, connect it in Settings → Agents."
 
     static func connectAll(_ agents: [ConnectableAgent], directories: [String]) -> String {
         let button = agents.count > 1 ? "Connect All" : "Connect"
@@ -221,6 +221,7 @@ enum FolderAccessText {
         case .claude: "your sessions, token usage and costs from its transcripts"
         case .codex: "your sessions, token usage and plan limits from its session files"
         case .copilot: "your sessions, token usage and premium requests from its session store"
+        case .gemini: "your sessions and token usage from its conversation transcripts"
         }
     }
 

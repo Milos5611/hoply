@@ -5,6 +5,7 @@ public enum UsageLedger: String, Sendable, CaseIterable {
     case copilotStore
     case telemetry
     case codexRollouts
+    case antigravityTranscripts
 }
 
 public enum UsageAuthority {

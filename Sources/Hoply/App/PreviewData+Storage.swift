@@ -3,7 +3,8 @@ import Foundation
 
 extension PreviewData {
     static let storageMap = StorageMap(claudeConfig: "\(home)/.claude", claudeScratch: "/private/tmp/claude-501",
-                                       copilotHome: "\(home)/.copilot", codexHome: "\(home)/.codex")
+                                       copilotHome: "\(home)/.copilot", codexHome: "\(home)/.codex",
+                                       geminiHome: "\(home)/.gemini")
 
     private static let megabyte: Int64 = 1_000_000
 
@@ -32,6 +33,7 @@ extension PreviewData {
             .claudePasteCache: (3.1, 900, 41), .claudeBackups: (1.1, 4_300, 6),
             .copilotSessionState: (412, 3, 1_266), .copilotLogs: (96, 3, 58),
             .codexSessions: (1_380, 9, 742), .codexCache: (221, 60, 1_904), .codexPackages: (168, 5_800, 12),
+            .antigravityBrain: (318, 2, 486), .antigravityLogs: (41, 2, 24),
         ]
         let summaries = map.areas.map { area in
             StorageAreaSummary(area: area, access: .full, entry: areaSizes[area.id].map { size in
@@ -98,6 +100,7 @@ extension PreviewData {
         var access = preview.access
         access[.claudeScratchpads] = .needsGrant
         for area in map.areas(of: .codexCLI) { access[area.id] = .readOnly("\(home)/.codex") }
+        for area in map.areas(of: .antigravityCLI) { access[area.id] = .readOnly("\(home)/.gemini") }
         preview.access = access
         preview.summaries = preview.summaries.map { summary in
             var summary = summary

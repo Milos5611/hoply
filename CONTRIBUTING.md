@@ -33,6 +33,7 @@ Opt-in tests that read your real data (read-only) and compare Hoply's totals wit
 ```bash
 HOPLY_REAL_TRANSCRIPTS=1 swift test --filter RealTranscriptsTests  # ingest the real ~/.claude into a temp DB, compare with cost-state
 HOPLY_REAL_COPILOT=1 swift test --filter RealCopilotTests          # ingest a temp copy of ~/.copilot (store + session files), compare with its own sums
+HOPLY_REAL_ANTIGRAVITY=1 swift test --filter RealAntigravityTests  # ingest the real ~/.gemini/antigravity-cli (read-only), compare with its transcripts
 HOPLY_REAL_STORAGE=1 swift test --filter RealStorageTests          # size the real agent folders the Storage page shows, and time the scan
 ```
 
@@ -42,12 +43,13 @@ HOPLY_REAL_STORAGE=1 swift test --filter RealStorageTests          # size the re
 install a real `.app`:
 
 ```bash
-scripts/install.sh              # build Hoply.app into ~/Applications, connect Claude Code, Codex CLI and Copilot CLI, open it
+scripts/install.sh              # build Hoply.app into ~/Applications, connect the agents it finds, open it
 scripts/install.sh --uninstall  # disconnect the agents again
 ```
 
 `install.sh` builds the app with `scripts/build-app.sh` (the same script release builds use), then runs
-`Hoply --connect`, which connects whichever of Claude Code, Codex CLI and Copilot CLI it finds. No `jq` needed.
+`Hoply --connect`, which connects whichever of Claude Code, Codex CLI, Copilot CLI and Antigravity CLI it finds. No
+`jq` needed.
 
 - **Claude Code:** hooks and OTel log export, written to `~/.claude/settings.json` (backed up first). Restart running
   sessions afterwards.
@@ -55,6 +57,10 @@ scripts/install.sh --uninstall  # disconnect the agents again
   runs a hook only after you trust it: open Codex, run `/hooks` and trust Hoply's hooks, then restart running
   sessions. After a port change, Update rewrites them and Codex asks again.
 - **Copilot CLI:** hooks in `~/.copilot/hooks/hoply.json`.
+- **Antigravity CLI:** a named hook `hoply` in `~/.gemini/config/hooks.json` (backed up first, your own named hooks
+  stay). `agy` has no variable for its folder, so Hoply reads its own `HOPLY_GEMINI_HOME` (else Settings → History,
+  else `~/.gemini`). A `--connect` with no names that sets any other folder variable but not this one skips
+  Antigravity, so a scratch run never edits the real `~/.gemini`.
 
 Re-running it is safe. The app's Settings → Agents card connects, updates and disconnects the same hooks, and says
 when they need an update, for example after a port change.
@@ -62,8 +68,8 @@ when they need an update, for example after a port change.
 The same code runs without the UI, which is handy against scratch copies of the agent folders:
 
 ```bash
-swift run Hoply --connect [claude-code] [copilot-cli] [codex-cli]    # --disconnect undoes it; no names = every agent found
-CLAUDE_CONFIG_DIR=/tmp/claude COPILOT_HOME=/tmp/copilot CODEX_HOME=/tmp/codex swift run Hoply --connect
+swift run Hoply --connect [claude-code] [copilot-cli] [codex-cli] [antigravity-cli]    # --disconnect undoes it; no names = every agent found
+CLAUDE_CONFIG_DIR=/tmp/claude COPILOT_HOME=/tmp/copilot CODEX_HOME=/tmp/codex HOPLY_GEMINI_HOME=/tmp/gemini swift run Hoply --connect
 ```
 
 The port comes from `HOPLY_PORT`, else the saved setting, else 4318.
@@ -184,6 +190,7 @@ the commands: a changed command makes every existing connection read as outdated
 Claude Code ─────────── hooks + OTel logs ──┐
 Codex CLI ───────────── hooks (+ OTel) ─────┤
 Copilot CLI ─────────── hooks (+ OTel) ─────┤
+Antigravity CLI ─────── hooks ──────────────┤
 Copilot in JetBrains ── OTel ───────────────┼──▶ Hoply (127.0.0.1:4318) ──▶ panel, Dashboard, notifications
 Qwen Code ───────────── OTel ───────────────┘       │
 Model servers ◀── polls /metrics or model list ─────┤
@@ -191,7 +198,8 @@ Claude plan limits ◀── polls Anthropic ───────────�
 Agent records ◀── reads into the ledger ────────────┘
 ```
 
-Agent records are Claude Code's transcripts, Codex's session files and Copilot CLI's session store and session files.
+Agent records are Claude Code's transcripts, Codex's session files, Copilot CLI's session store and session files, and
+Antigravity CLI's conversation transcripts (its plan limits come from running `agy usage --json`).
 Hoply is one app with its own small HTTP listener, so there is no daemon. The code is split into three targets, and
 the split is the main rule: **logic that can be tested lives outside the app target.**
 
@@ -201,7 +209,7 @@ the split is the main rule: **logic that can be tested lives outside the app tar
   own; `HubServer` (the listener) and `ClaudeLimitsClient` are the only exceptions. `AgentSourceInfo` is the one
   descriptor per agent (name, symbol, colour, where its usage comes from, its resume command).
 - **`AgentSystem`** holds the macOS adapters that feed AgentKit types: the SQLite store and its migrations, file
-  tailing and FSEvents, the transcript, Codex and Copilot ingesters, the agent connector, a process's working
+  tailing and FSEvents, the transcript, Codex, Copilot and Antigravity ingesters, the agent connector, a process's working
   directory through libproc, the Keychain, and the model server client. No UI.
 - **`Hoply`** is the menu bar app: SwiftUI views in AppKit hosts, with default `MainActor` isolation.
   `StatusItemController` owns the status item and the popover; `AppModel` owns all state and is passed down through the

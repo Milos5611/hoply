@@ -26,7 +26,7 @@ public enum TelemetryUsage {
             }
             tokens = genAITokens(record)
             dedupeKey = key
-        case .claudeCode, .copilotCLI, .codexCLI:
+        case .claudeCode, .copilotCLI, .codexCLI, .antigravityCLI:
             return nil
         }
         let place = place(of: record)

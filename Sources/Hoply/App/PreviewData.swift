@@ -133,6 +133,7 @@ enum PreviewData {
         let pricing = key(.claudeCode, "pricing")
         let docs = key(.claudeCode, "docs")
         let hero = key(.codexCLI, "hero")
+        let agy = key(.antigravityCLI, "toggle")
         let store = key(.copilotCLI, "store")
         let schema = key(.claudeCode, "schema")
         let notes = key(.claudeCode, "notes")
@@ -179,6 +180,9 @@ enum PreviewData {
                        time: at(18), cwd: "\(home)/Project/CoreStory.worktrees/landing-hero", model: "gpt-6.1-sol",
                        fromHook: true),
             AgentEvent(key: hero, kind: .toolStarted("Bash"), time: at(0.4), fromHook: true),
+            AgentEvent(key: agy, kind: .promptSubmitted("Add a dark mode toggle to the settings page"),
+                       time: at(11), cwd: "\(home)/Project/hoply", model: "gemini-4-hydrogen-high", fromHook: true),
+            AgentEvent(key: agy, kind: .toolStarted("run_command"), time: at(0.6), fromHook: true),
             AgentEvent(key: store, kind: .promptSubmitted("Speed up the Copilot store reader"),
                        time: at(25), cwd: "\(home)/Project/hoply/Sources/AgentSystem", model: "claude-opus-5",
                        fromHook: true),
@@ -499,6 +503,8 @@ enum PreviewData {
                projects: [(0, 0.6), (3, 0.35), (5, 0.05)]),
         Stream(model: "gpt-6.1-sol", source: .codexCLI, scale: 2.1, every: 2,
                projects: [(0, 0.5), (1, 0.3), (4, 0.2)]),
+        Stream(model: "gemini-4-hydrogen-high", source: .antigravityCLI, scale: 1.7, every: 2,
+               projects: [(2, 0.55), (1, 0.3), (4, 0.15)]),
         Stream(model: "claude-sonnet-5", source: .copilotIDE, scale: 0.8, every: 2,
                projects: [(1, 0.5), (nil, 0.5)]),
         Stream(model: "Qwen3.8-Flash-Next", source: .claudeCode, scale: 0.7, local: true, every: 2,
@@ -604,6 +610,7 @@ enum PreviewData {
                 SessionKey(source: .claudeCode, id: "pricing"): totals(usd: 11.80, local: false),
                 SessionKey(source: .claudeCode, id: "docs"): totals(usd: 0.86, local: false),
                 SessionKey(source: .codexCLI, id: "hero"): totals(usd: 2.35, local: false, source: .codexCLI),
+                SessionKey(source: .antigravityCLI, id: "toggle"): totals(usd: 1.12, local: false, source: .antigravityCLI),
                 SessionKey(source: .copilotCLI, id: "orders"): totals(usd: 1.83, local: false, source: .copilotCLI),
                 SessionKey(source: .copilotCLI, id: "store"): totals(usd: 4.07, local: false, source: .copilotCLI),
                 SessionKey(source: .qwenCode, id: "tests"): totals(usd: 1.94, local: true, source: .qwenCode),
@@ -630,7 +637,7 @@ enum PreviewData {
                                            tokens: unpricedTotals.tokens)],
             pricedModels: ["claude-fable-5", "claude-haiku-4-5", "claude-opus-5", "claude-sonnet-5", "claude-sonnet-5-5"],
             customPricesInTable: ["claude-haiku-4-5"], priceAliasesInTable: ["claude-mythos-5-2"],
-            codexLimits: codexLimits(now: now))
+            agentLimits: agentLimits(now: now))
     }
 
     // MARK: - Local model
@@ -785,6 +792,34 @@ enum PreviewData {
         }
     }
 
+    static let antigravityWeek = LimitKind.antigravity(bucketID: "gemini-weekly", window: "weekly") ?? .sevenDay
+
+    static func antigravityLimitSamples(now: Date, days: Int = 7) -> [LimitSample] {
+        let calendar = Calendar.current
+        let week: TimeInterval = 7 * 86_400
+        let weekReset = now.addingTimeInterval(3.2 * 86_400)
+        var times = Array(stride(from: now.addingTimeInterval(-Double(days) * 86_400), to: now, by: 900))
+            .filter { codexIsActive(at: $0, calendar: calendar) }
+        times.append(now)
+        var samples: [LimitSample] = []
+        for (index, time) in times.enumerated() {
+            let weeksBack = (weekReset.timeIntervalSince(time) / week).rounded(.down)
+            let weekEnd = weekReset.addingTimeInterval(-weeksBack * week)
+            let inWeek = times.indices.filter { times[$0] >= weekEnd.addingTimeInterval(-week) && times[$0] < weekEnd }
+            guard let first = inWeek.first, let last = inWeek.last else { continue }
+            let peak = weeksBack == 0 ? 37 : 52.0
+            let used = peak * Double(index - first + 1) / Double(last - first + 1)
+            samples.append(LimitSample(kind: antigravityWeek, ts: time, utilization: used.rounded(), resetsAt: weekEnd))
+        }
+        return samples
+    }
+
+    static func agentLimits(now: Date) -> [LimitKind: LimitSample] {
+        var latest = codexLimits(now: now)
+        for sample in antigravityLimitSamples(now: now) { latest[sample.kind] = sample }
+        return latest
+    }
+
     static func codexLimits(now: Date, free: Bool = false) -> [LimitKind: LimitSample] {
         var latest: [LimitKind: LimitSample] = [:]
         for sample in free ? codexFreeSamples(now: now) : codexLimitSamples(now: now) { latest[sample.kind] = sample }
@@ -794,7 +829,7 @@ enum PreviewData {
     static func codexOnlyHistory(now: Date) -> HistoryPreview {
         var preview = history(now: now)
         let samples = codexFreeSamples(now: now)
-        preview.codexLimits = codexLimits(now: now, free: true)
+        preview.agentLimits = codexLimits(now: now, free: true)
         preview.limits?.samples = samples.filter { $0.ts >= now.addingTimeInterval(-7 * 86_400) }
         preview.limits?.projections = LimitsProjection.projections(samples)
         if let start = preview.limits?.projections[codexMonth]?.windowStart {
@@ -808,7 +843,8 @@ enum PreviewData {
 
     private static func limits(now: Date, entries: [Entry]) -> LimitsData {
         let calendar = Calendar.current
-        let samples = (limitSamples(now: now) + codexLimitSamples(now: now)).sorted { $0.ts < $1.ts }
+        let samples = (limitSamples(now: now) + codexLimitSamples(now: now) + antigravityLimitSamples(now: now))
+            .sorted { $0.ts < $1.ts }
         let projections = LimitsProjection.projections(samples)
         func spent(_ source: AgentSource, since day: Date) -> LedgerTotals {
             entries.filter { $0.source == source && $0.day >= day }.reduce(.zero) { $0 + $1.totals }
@@ -822,6 +858,9 @@ enum PreviewData {
         }
         if let weekStart = projections[codexWeek]?.windowStart {
             spend[codexWeek] = spent(.codexCLI, since: calendar.startOfDay(for: weekStart))
+        }
+        if let weekStart = projections[antigravityWeek]?.windowStart {
+            spend[antigravityWeek] = spent(.antigravityCLI, since: calendar.startOfDay(for: weekStart))
         }
         let month = CopilotAllowance.month(containing: now)
         let copilot = entries.filter { $0.source == .copilotCLI && $0.day >= month.start }
@@ -890,6 +929,9 @@ enum PreviewData {
                            usd: 1.94, mix: [("Qwen3.8-Flash-Next", 1)]),
             SessionRowSeed(title: "Update the README for v2", project: 2, minutesAgo: 8, hours: 0.4,
                            turns: 3, usd: 0.86, mix: [("claude-opus-5", 1)]),
+            SessionRowSeed(title: "Add a dark mode toggle to the settings page", source: .antigravityCLI, project: 2,
+                           minutesAgo: 0.6, hours: 0.2, turns: 4, usd: 1.12, mix: [("gemini-4-hydrogen-high", 1)],
+                           id: "toggle"),
             SessionRowSeed(title: "Polish the landing page hero animation", source: .codexCLI, project: 0,
                            folder: "\(home)/Project/CoreStory.worktrees/landing-hero",
                            minutesAgo: 9, hours: 0.3, turns: 6, usd: 2.35, mix: [("gpt-6.1-sol", 1)]),
@@ -956,7 +998,7 @@ enum PreviewData {
         let slices: [(branch: String?, share: Double, sessions: Int, lines: (Int, Int)?, pulls: [String],
                       sources: [AgentSource], first: Double, last: Double)] = [
             ("feature/payment-intents", 0.46, 14, (2_184, 611), ["\(pulls)/488", "\(pulls)/482"],
-             [.claudeCode, .codexCLI, .copilotCLI], 11 * 24, 0.4 / 24),
+             [.claudeCode, .codexCLI, .copilotCLI, .antigravityCLI], 11 * 24, 0.4 / 24),
             ("fix/webhook-retries", 0.24, 9, (318, 97), ["\(pulls)/491"], [.claudeCode, .codexCLI], 6 * 24, 26),
             ("main", 0.15, 11, nil, [], [.claudeCode, .copilotCLI], 20 * 24, 2 * 24),
             ("experiment/nova-preview", 0.05, 2, nil, [], [.claudeCode], 3 * 24, 3 * 24 - 5),

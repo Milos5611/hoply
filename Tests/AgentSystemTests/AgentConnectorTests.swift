@@ -7,8 +7,8 @@ final class AgentConnectorTests: XCTestCase {
     private let fixedNow: @Sendable () -> Date = { Date(timeIntervalSince1970: 1_794_330_000) }
 
     private func connector(_ temp: TempDirectory, port: Int = 4318) -> AgentConnector {
-        AgentConnector(claudeConfigDirectory: temp.path("claude"), copilotHome: temp.path("copilot"), codexHome: temp.path("codex"), port: port,
-                       now: fixedNow)
+        AgentConnector(claudeConfigDirectory: temp.path("claude"), copilotHome: temp.path("copilot"), codexHome: temp.path("codex"),
+                       geminiHome: temp.path("gemini"), port: port, now: fixedNow)
     }
 
     private func files(in directory: String, prefix: String) -> [String] {
@@ -44,14 +44,18 @@ final class AgentConnectorTests: XCTestCase {
         try temp.mkdir("claude")
         try temp.mkdir("copilot")
         XCTAssertEqual(connector.statuses(), [.claudeCode: .notConnected, .copilotCLI: .notConnected,
-                                              .codexCLI: .notInstalled])
+                                              .codexCLI: .notInstalled, .antigravityCLI: .notInstalled])
         try temp.mkdir("codex")
         try connector.connect(.claudeCode)
         try connector.connect(.copilotCLI)
         try connector.connect(.codexCLI)
-        XCTAssertEqual(connector.statuses(), [.claudeCode: .connected, .copilotCLI: .connected, .codexCLI: .connected])
+        try temp.mkdir("gemini/antigravity-cli")
+        try connector.connect(.antigravityCLI)
+        XCTAssertEqual(connector.statuses(), [.claudeCode: .connected, .copilotCLI: .connected, .codexCLI: .connected,
+                                              .antigravityCLI: .connected])
         XCTAssertEqual(self.connector(temp, port: 4319).statuses(),
-                       [.claudeCode: .outdated, .copilotCLI: .outdated, .codexCLI: .outdated])
+                       [.claudeCode: .outdated, .copilotCLI: .outdated, .codexCLI: .outdated,
+                        .antigravityCLI: .outdated])
     }
 
     func testConnectBacksUpThenWritesAndKeepsPermissions() throws {

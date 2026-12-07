@@ -3,11 +3,13 @@ import Foundation
 public enum LimitProvider: String, Sendable, Hashable, Codable, CaseIterable, Comparable {
     case claude
     case codex
+    case antigravity
 
     public init?(source: AgentSource) {
         switch source {
         case .claudeCode: self = .claude
         case .codexCLI: self = .codex
+        case .antigravityCLI: self = .antigravity
         case .copilotCLI, .copilotIDE, .qwenCode: return nil
         }
     }
@@ -16,6 +18,7 @@ public enum LimitProvider: String, Sendable, Hashable, Codable, CaseIterable, Co
         switch self {
         case .claude: return "Claude"
         case .codex: return "Codex"
+        case .antigravity: return "Antigravity"
         }
     }
 
@@ -23,6 +26,7 @@ public enum LimitProvider: String, Sendable, Hashable, Codable, CaseIterable, Co
         switch self {
         case .claude: return .claudeCode
         case .codex: return .codexCLI
+        case .antigravity: return .antigravityCLI
         }
     }
 
@@ -44,9 +48,10 @@ public struct LimitKind: RawRepresentable, Hashable, Comparable, Codable, Sendab
     public static var allCases: [LimitKind] { [.fiveHour, .sevenDay, .sevenDayOpus, .sevenDaySonnet] }
 
     private static let codexPrefix = "codex_"
+    private static let antigravityPrefix = "antigravity_"
 
     public init?(rawValue: String) {
-        if rawValue == "five_hour" || rawValue == "seven_day" || Self.codexParts(rawValue) != nil {
+        if rawValue == "five_hour" || rawValue == "seven_day" || Self.windowedParts(rawValue) != nil {
             self.rawValue = rawValue
             return
         }
@@ -80,9 +85,28 @@ public struct LimitKind: RawRepresentable, Hashable, Comparable, Codable, Sendab
         return LimitKind(checked: codexPrefix + (slug.isEmpty ? "" : slug + "_") + "\(windowMinutes)m")
     }
 
-    private static func codexParts(_ rawValue: String) -> (scope: String, minutes: Int)? {
-        guard rawValue.hasPrefix(codexPrefix) else { return nil }
-        var parts = rawValue.dropFirst(codexPrefix.count).split(separator: "_", omittingEmptySubsequences: false)
+    public static func antigravity(bucketID: String, window: String) -> LimitKind? {
+        let window = window.trimmingCharacters(in: .whitespaces).lowercased()
+        guard let minutes = antigravityWindows[window] else { return nil }
+        var scope = slug(bucketID)
+        let suffix = slug(window)
+        if scope == suffix {
+            scope = ""
+        } else if scope.hasSuffix("_" + suffix) {
+            scope.removeLast(suffix.count + 1)
+        }
+        return LimitKind(checked: antigravityPrefix + (scope.isEmpty ? "" : scope + "_") + "\(minutes)m")
+    }
+
+    static let antigravityWindows = ["hourly": 60, "daily": 1440, "weekly": 10_080, "monthly": 43_200]
+
+    private static func windowedParts(_ rawValue: String) -> (scope: String, minutes: Int)? {
+        prefixedParts(rawValue, prefix: codexPrefix) ?? prefixedParts(rawValue, prefix: antigravityPrefix)
+    }
+
+    private static func prefixedParts(_ rawValue: String, prefix: String) -> (scope: String, minutes: Int)? {
+        guard rawValue.hasPrefix(prefix) else { return nil }
+        var parts = rawValue.dropFirst(prefix.count).split(separator: "_", omittingEmptySubsequences: false)
         guard let window = parts.popLast(), window.hasSuffix("m") else { return nil }
         let digits = window.dropLast()
         guard !digits.isEmpty, digits.allSatisfy({ ("0"..."9").contains($0) }), let minutes = Int(digits),
@@ -107,19 +131,22 @@ public struct LimitKind: RawRepresentable, Hashable, Comparable, Codable, Sendab
         return result
     }
 
-    public var provider: LimitProvider { rawValue.hasPrefix(Self.codexPrefix) ? .codex : .claude }
+    public var provider: LimitProvider {
+        if rawValue.hasPrefix(Self.codexPrefix) { return .codex }
+        return rawValue.hasPrefix(Self.antigravityPrefix) ? .antigravity : .claude
+    }
 
     public var isFixed: Bool { Self.allCases.contains(self) }
 
     public var windowMinutes: Int {
-        if let codex = Self.codexParts(rawValue) { return codex.minutes }
+        if let windowed = Self.windowedParts(rawValue) { return windowed.minutes }
         return self == .fiveHour ? 300 : 10_080
     }
 
     public var windowLength: TimeInterval { TimeInterval(windowMinutes) * 60 }
 
     public var scope: String {
-        if let codex = Self.codexParts(rawValue) { return codex.scope }
+        if let windowed = Self.windowedParts(rawValue) { return windowed.scope }
         return rawValue.hasPrefix("seven_day_") ? String(rawValue.dropFirst("seven_day_".count)) : ""
     }
 
@@ -167,7 +194,7 @@ public struct LimitKind: RawRepresentable, Hashable, Comparable, Codable, Sendab
 
     public static func < (lhs: LimitKind, rhs: LimitKind) -> Bool {
         if lhs.provider != rhs.provider { return lhs.provider < rhs.provider }
-        if lhs.provider == .codex {
+        if lhs.provider != .claude {
             return (lhs.scope.isEmpty ? 0 : 1, lhs.scope, lhs.windowMinutes)
                 < (rhs.scope.isEmpty ? 0 : 1, rhs.scope, rhs.windowMinutes)
         }
@@ -336,7 +363,7 @@ public struct LimitsProjection: Sendable, Equatable {
                   latest.ts.timeIntervalSince(first.ts) >= latest.kind.burnRateMinimumSpan,
                   let slope = Self.slopePerHour(recent) else { return }
             (rate, origin) = (max(slope, 0), latest.ts)
-        case .codex:
+        case .codex, .antigravity:
             guard let growth = Self.clockRate(window, now: now) else { return }
             (rate, origin) = growth
         }

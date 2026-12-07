@@ -2,23 +2,25 @@ import Foundation
 
 public struct StorageMap: Hashable, Sendable {
     public static let sourcesWithoutStorage: [AgentSource] = [.qwenCode, .copilotIDE]
-    public static let agents: [AgentSource] = [.claudeCode, .copilotCLI, .codexCLI]
+    public static let agents: [AgentSource] = [.claudeCode, .copilotCLI, .codexCLI, .antigravityCLI]
 
     static let protectedAtAgentRoot: Set<String> = [
         "settings.json", "settings.local.json", "hooks", "hooks.json", "config.json", "config.toml", "auth.json",
         ".credentials.json", "credentials.json", "mcp-config.json", "permissions-config.json",
         "session-store.db", "session-store.db-wal", "session-store.db-shm",
+        "oauth_creds.json", "google_accounts.json", "trustedFolders.json",
     ]
 
     public let claudeConfig: String
     public let claudeScratch: String
     public let copilotHome: String
     public let codexHome: String
+    public let geminiHome: String?
     public let claudeScratchTrusted: Bool
     public let areas: [StorageArea]
 
     public init(claudeConfig: String, claudeScratch: String, copilotHome: String, codexHome: String,
-                claudeScratchTrusted: Bool = true) {
+                geminiHome: String? = nil, claudeScratchTrusted: Bool = true) {
         let claude = PathScope.normalized(claudeConfig)
         let copilot = PathScope.normalized(copilotHome)
         let codex = PathScope.normalized(codexHome)
@@ -26,7 +28,9 @@ public struct StorageMap: Hashable, Sendable {
         self.claudeScratch = PathScope.normalized(claudeScratch)
         self.copilotHome = copilot
         self.codexHome = codex
+        self.geminiHome = geminiHome.map(PathScope.normalized)
         self.claudeScratchTrusted = claudeScratchTrusted
+        let antigravity = self.geminiHome.map { $0 + "/" + AntigravityHooks.dataFolderName }
         areas = [
             StorageArea(.claudeScratchpads, root: claudeScratch, agentRoot: claude),
             StorageArea(.claudeProjects, root: claude + "/projects", agentRoot: claude),
@@ -41,7 +45,10 @@ public struct StorageMap: Hashable, Sendable {
             StorageArea(.codexTemp, root: codex + "/.tmp", agentRoot: codex),
             StorageArea(.codexCache, root: codex + "/cache", agentRoot: codex),
             StorageArea(.codexPackages, root: codex + "/packages", agentRoot: codex),
-        ]
+        ] + (antigravity.map { data in
+            [StorageArea(.antigravityBrain, root: data + "/brain", agentRoot: data),
+             StorageArea(.antigravityLogs, root: data + "/log", agentRoot: data)]
+        } ?? [])
     }
 
     // Claude Code ignores TMPDIR here and always uses the shared /private/tmp folder named after the uid.
@@ -49,7 +56,10 @@ public struct StorageMap: Hashable, Sendable {
         "/private/tmp/claude-\(uid)"
     }
 
-    public var agentRoots: [String] { [claudeConfig, copilotHome, codexHome] }
+    public var agentRoots: [String] {
+        [claudeConfig, copilotHome, codexHome]
+            + (geminiHome.map { [$0, $0 + "/" + AntigravityHooks.dataFolderName] } ?? [])
+    }
 
     public func trusts(_ area: StorageArea) -> Bool {
         area.id != .claudeScratchpads || claudeScratchTrusted

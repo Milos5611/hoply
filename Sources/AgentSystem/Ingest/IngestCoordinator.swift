@@ -21,6 +21,9 @@ public actor IngestCoordinator {
     private let copilot: CopilotStoreIngester?
     private let codex: CodexRolloutIngester?
     private let copilotEvents: CopilotEventsIngester?
+    private let antigravity: AntigravityTranscriptIngester?
+    private let antigravityUsage: AntigravityUsageReader?
+    private let antigravityUsageInterval: TimeInterval
     private let watch: Bool
     private let rescanInterval: Duration
     private let copilotPollInterval: Duration
@@ -59,10 +62,22 @@ public actor IngestCoordinator {
     private var recording = 0
     private var telemetryCwds: [SessionKey: String] = [:]
     private var failingFiles: Set<String> = []
+    private var antigravityConversations: [String: AntigravityConversationInfo] = [:]
+    private var antigravityIndexStat: [FileStat?]?
+    private var antigravityWithoutCwd: Set<String> = []
+    private var antigravityPlaces: [String: String] = [:]
+    private var antigravityUsageReading = false
+    private var antigravityUsageReadAt: Date?
+    private var antigravityUsageTimer: Task<Void, Never>?
+    private var antigravityUsageFailing = false
+
+    public static let antigravityActiveWindow: TimeInterval = 15 * 60
 
     public init(store: Store, claude: ClaudeTranscriptIngester? = ClaudeTranscriptIngester(),
                 copilot: CopilotStoreIngester? = nil, codex: CodexRolloutIngester? = nil,
-                copilotEvents: CopilotEventsIngester? = nil, watch: Bool = true,
+                copilotEvents: CopilotEventsIngester? = nil, antigravity: AntigravityTranscriptIngester? = nil,
+                antigravityUsage: AntigravityUsageReader? = nil, antigravityUsageInterval: TimeInterval = 600,
+                watch: Bool = true,
                 rescanInterval: Duration = .seconds(60),
                 copilotPollInterval: Duration = .seconds(10), copilotBatchSize: Int = 500, chunkBytes: Int = 4 << 20) {
         self.store = store
@@ -70,6 +85,9 @@ public actor IngestCoordinator {
         self.copilot = copilot
         self.codex = codex
         self.copilotEvents = copilotEvents
+        self.antigravity = antigravity
+        self.antigravityUsage = antigravityUsage
+        self.antigravityUsageInterval = antigravityUsageInterval
         self.watch = watch
         self.rescanInterval = rescanInterval
         self.copilotPollInterval = copilotPollInterval
@@ -83,6 +101,7 @@ public actor IngestCoordinator {
         sessionIndexWatcher?.stop()
         rescanTask?.cancel()
         copilotTask?.cancel()
+        antigravityUsageTimer?.cancel()
         continuation.finish()
     }
 
@@ -100,6 +119,8 @@ public actor IngestCoordinator {
         }
         guard generation == runGeneration else { return }
         await refreshSessionIndex()
+        await refreshAntigravityIndex()
+        await seedAntigravityPlaces()
         if watch {
             startWatcher()
             let interval = rescanInterval
@@ -139,6 +160,8 @@ public actor IngestCoordinator {
         rescanTask = nil
         copilotTask?.cancel()
         copilotTask = nil
+        antigravityUsageTimer?.cancel()
+        antigravityUsageTimer = nil
         pending.removeAll()
         if isBusy {
             await withCheckedContinuation { idleWaiters.append($0) }
@@ -151,7 +174,8 @@ public actor IngestCoordinator {
     }
 
     public func tailTranscript(atPath path: String) async {
-        let canonical = ClaudeTranscriptIngester.canonical(path)
+        var canonical = ClaudeTranscriptIngester.canonical(path)
+        if let ledgerPath = antigravity?.ledgerPath(for: canonical) { canonical = ledgerPath }
         guard !stopped, isLedgerFile(canonical) else { return }
         pending.removeAll { $0 == canonical }
         pending.insert(canonical, at: 0)
@@ -169,6 +193,7 @@ public actor IngestCoordinator {
         guard !stopped else { return }
         if watch, watcher?.isRunning != true { startWatcher() }
         await refreshSessionIndex()
+        await refreshAntigravityIndex()
         for file in discover() where needsWork(file) { enqueue(file.path) }
         await drain()
     }
@@ -183,11 +208,15 @@ public actor IngestCoordinator {
             if claude != nil { try await store.resetCursors(source: .claudeCode) }
             if codex != nil { try await store.resetCursors(source: .codexCLI) }
             if copilot != nil || copilotEvents != nil { try await store.resetCursors(source: .copilotCLI) }
+            if antigravity != nil { try await store.resetCursors(source: .antigravityCLI) }
             cursors = try await fileCursors()
             codexStates = [:]
             copilotEventStates = [:]
             sessionIndexCursor = nil
             codexTitles = [:]
+            antigravityIndexStat = nil
+            antigravityConversations = [:]
+            antigravityWithoutCwd = []
             if let copilot {
                 copilotCursor = try await store.cursors(source: .copilotCLI)[copilot.databasePath]
                 copilotSignature = nil
@@ -203,6 +232,7 @@ public actor IngestCoordinator {
         resumeIdleWaiters()
         if reset {
             await refreshSessionIndex()
+            await refreshAntigravityIndex()
             await pollCopilot()
             await backfill()
         }
@@ -383,6 +413,9 @@ public actor IngestCoordinator {
         let inBackfill = backfillRemaining.contains(path)
         let isRollout = codex?.isRollout(path) ?? false
         let isCopilotEvents = copilotEvents?.isEventsFile(path) ?? false
+        let antigravityID = antigravity?.isTranscript(path) == true
+            ? AntigravityTranscriptParser.conversationID(fromPath: path) : nil
+        if antigravityID != nil { await refreshAntigravityIndex() }
         var cursor = cursors[path]
         do {
             while true {
@@ -405,6 +438,18 @@ public actor IngestCoordinator {
                         : try copilotEventsState(path, upTo: chunk.startOffset, workspace: workspace)
                     batch = CopilotEventsParser.batch(lines: chunk.lines, state: &state, workspace: workspace)
                     copilotState = state
+                } else if let antigravityID {
+                    var conversation = antigravityConversations[antigravityID] ?? AntigravityConversationInfo()
+                    if conversation.cwd == nil { conversation.cwd = antigravityPlaces[antigravityID] }
+                    batch = AntigravityTranscriptParser.batch(lines: chunk.lines, conversationID: antigravityID,
+                                                              transcriptPath: path,
+                                                              startsAtFileStart: chunk.startOffset == 0,
+                                                              conversation: conversation)
+                    if conversation.cwd == nil {
+                        antigravityWithoutCwd.insert(antigravityID)
+                    } else {
+                        antigravityWithoutCwd.remove(antigravityID)
+                    }
                 } else {
                     batch = ClaudeTranscriptIngester.batch(lines: chunk.lines, path: path, startOffset: chunk.startOffset)
                     if chunk.startOffset == 0, let info = ClaudeTranscriptIngester.subagentInfo(forTranscript: path) {
@@ -414,7 +459,8 @@ public actor IngestCoordinator {
                 // If work stops before the end, `needsWork` must still see the rest of the file as unread.
                 var committed = chunk.cursor
                 if !chunk.atEnd { committed.size = committed.offset }
-                let source: AgentSource = isRollout ? .codexCLI : isCopilotEvents ? .copilotCLI : .claudeCode
+                let source: AgentSource = isRollout ? .codexCLI : isCopilotEvents ? .copilotCLI
+                    : antigravityID != nil ? .antigravityCLI : .claudeCode
                 let applied = try await store.commit(batch, cursor: IngestCursor(source: source, path: path,
                                                                                  file: committed))
                 let changed = applied.sessions
@@ -430,6 +476,7 @@ public actor IngestCoordinator {
                     copilotEventStates[path] = copilotState
                     noteModel(copilotState)
                 }
+                if antigravityID != nil, !batch.usage.isEmpty { noteAntigravityActivity(path) }
                 pendingChanges.formUnion(changed)
                 if inBackfill {
                     progress.bytesDone += chunk.bytesConsumed
@@ -462,6 +509,7 @@ public actor IngestCoordinator {
         var result: [String: FileCursor] = [:]
         if claude != nil { result = try await store.cursors(source: .claudeCode) }
         if codex != nil { result.merge(try await store.cursors(source: .codexCLI)) { claude, _ in claude } }
+        if antigravity != nil { result.merge(try await store.cursors(source: .antigravityCLI)) { claude, _ in claude } }
         if let copilotEvents {
             let events = try await store.cursors(source: .copilotCLI).filter { copilotEvents.isEventsFile($0.key) }
             result.merge(events) { claude, _ in claude }
@@ -470,13 +518,14 @@ public actor IngestCoordinator {
     }
 
     private func discover() -> [ClaudeTranscriptIngester.TranscriptFile] {
-        ((claude?.discover() ?? []) + (codex?.discover() ?? []) + (copilotEvents?.discover() ?? []))
+        ((claude?.discover() ?? []) + (codex?.discover() ?? []) + (copilotEvents?.discover() ?? [])
+            + (antigravity?.discover() ?? []))
             .sorted { $0.stat.modified > $1.stat.modified }
     }
 
     private func isLedgerFile(_ path: String) -> Bool {
         (claude?.isTranscript(path) ?? false) || (codex?.isRollout(path) ?? false)
-            || (copilotEvents?.isEventsFile(path) ?? false)
+            || (copilotEvents?.isEventsFile(path) ?? false) || (antigravity?.isTranscript(path) ?? false)
     }
 
     private func copilotEventsState(_ path: String, upTo offset: Int64,
@@ -570,6 +619,122 @@ public actor IngestCoordinator {
         if !pendingChanges.isEmpty { emit(force: true) }
     }
 
+    // MARK: - Antigravity
+
+    private func refreshAntigravityIndex() async {
+        guard let antigravity, !stopped else { return }
+        let stat = antigravity.indexFiles.map(FileTailer.status(of:))
+        guard stat != antigravityIndexStat, let parsed = antigravity.conversations() else { return }
+        antigravityIndexStat = stat
+        let previous = antigravityConversations
+        antigravityConversations = parsed
+        let titles = parsed.compactMapValues(\.title).filter { previous[$0.key]?.title != $0.value }
+        if !titles.isEmpty {
+            do {
+                pendingChanges.formUnion(try await store.applyTitles(titles, source: .antigravityCLI,
+                                                                     rank: AntigravityTranscriptParser.titleRank))
+            } catch {
+                progress.lastError = "Antigravity titles: \(error)"
+                Log.ingest.error("Storing Antigravity titles failed: \(Log.code(of: error), privacy: .public)")
+            }
+        }
+        // Rows read before the folder was known have no project: read those transcripts again from the start.
+        for id in antigravityWithoutCwd.sorted() where parsed[id]?.cwd != nil {
+            antigravityWithoutCwd.remove(id)
+            let path = antigravity.transcriptPath(conversationID: id)
+            cursors[path] = nil
+            enqueue(path)
+        }
+    }
+
+    // A hook's `cwd` is the agent's folder; interactive conversations name none in `agy`'s own files.
+    public func notePlaces(_ places: [SessionKey: String]) async {
+        guard let antigravity, !stopped else { return }
+        var updates: [SessionUpdate] = []
+        for (key, cwd) in places where key.source == .antigravityCLI && cwd.hasPrefix("/")
+            && antigravityPlaces[key.id] != cwd {
+            antigravityPlaces[key.id] = cwd
+            if antigravityConversations[key.id]?.cwd == nil { updates.append(SessionUpdate(key: key, cwd: cwd)) }
+        }
+        guard !updates.isEmpty else { return }
+        do {
+            pendingChanges.formUnion(try await store.apply(LedgerBatch(sessions: updates)))
+        } catch {
+            progress.lastError = "Antigravity folders: \(error)"
+            Log.ingest.error("Storing Antigravity folders failed: \(Log.code(of: error), privacy: .public)")
+        }
+        for update in updates where antigravityWithoutCwd.remove(update.key.id) != nil {
+            let path = antigravity.transcriptPath(conversationID: update.key.id)
+            cursors[path] = nil
+            enqueue(path)
+        }
+        await drain()
+    }
+
+    // After a relaunch: the folders hooks gave earlier, and the rows that were read before one was known.
+    private func seedAntigravityPlaces() async {
+        guard let antigravity, !stopped else { return }
+        do {
+            let stored = try await store.places(source: .antigravityCLI)
+            antigravityPlaces.merge(stored.cwds) { current, _ in current }
+            for id in stored.unplaced {
+                guard (antigravityConversations[id]?.cwd ?? antigravityPlaces[id]) != nil else {
+                    antigravityWithoutCwd.insert(id)
+                    continue
+                }
+                cursors[antigravity.transcriptPath(conversationID: id)] = nil
+            }
+        } catch {
+            Log.ingest.error("Reading Antigravity folders failed: \(Log.code(of: error), privacy: .public)")
+        }
+    }
+
+    private func noteAntigravityActivity(_ path: String) {
+        guard antigravityUsage != nil, let modified = FileTailer.status(of: path)?.modified,
+              Date().timeIntervalSince(modified) <= Self.antigravityActiveWindow else { return }
+        scheduleAntigravityUsage()
+    }
+
+    // One `agy usage` at a time and at most one per interval; activity during the wait rides on the pending read.
+    private func scheduleAntigravityUsage() {
+        guard !stopped, !antigravityUsageReading, antigravityUsageTimer == nil else { return }
+        let wait = antigravityUsageReadAt.map { max(0, antigravityUsageInterval - Date().timeIntervalSince($0)) } ?? 0
+        antigravityUsageTimer = Task { [weak self] in
+            if wait > 0 {
+                do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+            }
+            await self?.readAntigravityUsage()
+        }
+    }
+
+    private func readAntigravityUsage() async {
+        antigravityUsageTimer = nil
+        guard let reader = antigravityUsage, !stopped, !antigravityUsageReading else { return }
+        antigravityUsageReading = true
+        antigravityUsageReadAt = Date()
+        let generation = runGeneration
+        let samples = await reader.read()
+        antigravityUsageReading = false
+        guard generation == runGeneration, !stopped else { return }
+        guard let samples, !samples.isEmpty else {
+            if !antigravityUsageFailing { Log.ingest.notice("Reading Antigravity limits with agy usage failed") }
+            antigravityUsageFailing = true
+            return
+        }
+        if antigravityUsageFailing {
+            antigravityUsageFailing = false
+            Log.ingest.notice("Reading Antigravity limits with agy usage works again")
+        }
+        do {
+            let applied = try await store.commit(LedgerBatch(limits: samples))
+            noteLimits(samples, previous: applied.previousLimits)
+            emit(force: true)
+        } catch {
+            progress.lastError = "Antigravity limits: \(error)"
+            Log.ingest.error("Storing Antigravity limits failed: \(Log.code(of: error), privacy: .public)")
+        }
+    }
+
     private func noteModel(_ state: CopilotEventsState) {
         let key = SessionKey(source: .copilotCLI, id: state.sessionID)
         guard let model = state.model, reportedModels[key] != model else { return }
@@ -606,7 +771,7 @@ public actor IngestCoordinator {
 
     private func startWatcher() {
         let paths = ((claude.map { [$0.projectsDirectory] } ?? []) + (codex?.watchedDirectories ?? [])
-                     + (copilotEvents?.watchedDirectories ?? []))
+                     + (copilotEvents?.watchedDirectories ?? []) + (antigravity?.watchedDirectories ?? []))
             .filter { FileManager.default.fileExists(atPath: $0) }
         guard !paths.isEmpty else { return }
         let watcher = DirectoryWatcher(paths: paths, latency: 0.5) { [weak self] paths in

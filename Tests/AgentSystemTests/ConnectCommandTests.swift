@@ -62,6 +62,7 @@ final class ConnectCommandTests: XCTestCase {
             "Claude Code: connected to http://127.0.0.1:4318; restart running sessions (\(temp.path("claude/settings.json")))",
             "Copilot CLI: not found, skipped",
             "Codex CLI: not found, skipped",
+            "Antigravity CLI: not found, skipped",
         ])
         XCTAssertEqual(connector(temp).status(of: .claudeCode), .connected)
         XCTAssertFalse(FileManager.default.fileExists(atPath: temp.path("copilot")))
@@ -71,12 +72,13 @@ final class ConnectCommandTests: XCTestCase {
 
         let disconnect = run(["--disconnect"], temp: temp)
         XCTAssertEqual(disconnect.code, 0)
-        XCTAssertEqual(disconnect.output.count, 3)
+        XCTAssertEqual(disconnect.output.count, 4)
         XCTAssertTrue(disconnect.output[0].hasPrefix(
             "Claude Code: disconnected (\(temp.path("claude/settings.json")), backup: \(temp.path("claude/settings.json")).hoply-backup-"),
                       disconnect.output[0])
         XCTAssertEqual(disconnect.output[1], "Copilot CLI: not found, skipped")
         XCTAssertEqual(disconnect.output[2], "Codex CLI: not found, skipped")
+        XCTAssertEqual(disconnect.output[3], "Antigravity CLI: not found, skipped")
         XCTAssertEqual(connector(temp).status(of: .claudeCode), .notConnected)
     }
 
@@ -128,6 +130,44 @@ final class ConnectCommandTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: temp.path("home/.copilot/hooks/hoply.json")))
     }
 
+    func testAScratchRunNeverEditsTheRealGeminiFolder() throws {
+        let temp = try TempDirectory()
+        try temp.mkdir("claude")
+        try temp.mkdir("home/.gemini/antigravity-cli")
+        let scratch = run(["--connect"], temp: temp)
+        XCTAssertEqual(scratch.code, 0)
+        XCTAssertEqual(scratch.output.last, "Antigravity CLI: skipped, set HOPLY_GEMINI_HOME for a scratch copy too")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: temp.path("home/.gemini/config/hooks.json")))
+
+        try temp.mkdir("gemini/antigravity-cli")
+        let copy = run(["--connect"], temp: temp, environment: ["HOPLY_GEMINI_HOME": temp.path("gemini")])
+        XCTAssertTrue(copy.output.last?.hasPrefix(
+            "Antigravity CLI: connected to http://127.0.0.1:4318; restart running sessions (\(temp.path("gemini/config/hooks.json"))")
+            ?? false, copy.output.joined(separator: "\n"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: temp.path("home/.gemini/config/hooks.json")))
+
+        let named = run(["--connect", "antigravity-cli"], temp: temp)
+        XCTAssertEqual(named.code, 0, "naming the agent is a choice: the folder is the saved or default one")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: temp.path("home/.gemini/config/hooks.json")))
+
+        var settings = AppSettings()
+        settings.geminiHome = temp.path("saved-gemini")
+        try temp.mkdir("saved-gemini/antigravity-cli")
+        let saved = run(["--connect", "antigravity-cli"], temp: temp, settings: settings)
+        XCTAssertEqual(saved.code, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: temp.path("saved-gemini/config/hooks.json")))
+    }
+
+    func testScratchRunsSkipEveryFolderOnlyHoplysVariableMoves() {
+        XCTAssertEqual(AgentFolder.allCases.filter(\.hasHoplyOnlyVariable), [.gemini],
+                       "agy reads no variable; Claude Code, Codex and Copilot read their own")
+        XCTAssertEqual(ConnectCommand.skippedInScratchRun([:]), [], "a plain run uses the real folders")
+        XCTAssertEqual(ConnectCommand.skippedInScratchRun(["CODEX_HOME": "/tmp/codex"]), [.gemini])
+        XCTAssertEqual(ConnectCommand.skippedInScratchRun(["CODEX_HOME": "/tmp/codex", "HOPLY_GEMINI_HOME": "/tmp/g"]), [])
+        XCTAssertEqual(ConnectCommand.skippedInScratchRun(["HOPLY_GEMINI_HOME": "/tmp/g"]), [])
+        XCTAssertEqual(ConnectCommand.skippedInScratchRun(["CLAUDE_CONFIG_DIR": ""]), [], "an empty variable is unset")
+    }
+
     func testAFailureReportsOnStderrAndContinues() throws {
         let temp = try TempDirectory()
         try temp.write("claude/settings.json", "{ not json")
@@ -137,7 +177,8 @@ final class ConnectCommandTests: XCTestCase {
         XCTAssertEqual(result.errors.count, 1)
         XCTAssertTrue(result.errors[0].hasPrefix("Claude Code: "), result.errors[0])
         XCTAssertTrue(result.errors[0].contains("is not valid JSON"), result.errors[0])
-        XCTAssertEqual(result.output, [result.output[0], "Codex CLI: not found, skipped"])
+        XCTAssertEqual(result.output, [result.output[0], "Codex CLI: not found, skipped",
+                                       "Antigravity CLI: not found, skipped"])
         XCTAssertTrue(result.output[0].hasPrefix("Copilot CLI: connected"))
         XCTAssertEqual(try String(contentsOfFile: temp.path("claude/settings.json"), encoding: .utf8), "{ not json")
     }

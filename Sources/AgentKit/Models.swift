@@ -6,6 +6,7 @@ public enum AgentSource: String, Codable, CaseIterable, Sendable {
     case copilotIDE = "copilot-ide"
     case qwenCode = "qwen-code"
     case codexCLI = "codex-cli"
+    case antigravityCLI = "antigravity-cli"
 }
 
 public enum SessionState: String, Codable, Sendable {
@@ -61,6 +62,8 @@ public struct AgentSession: Identifiable, Equatable, Sendable {
     public var failure: String?
     public var turnEnded: Bool
     public var subagents: [LiveSubagent]
+    public var processID: Int32?
+    public var processSeenAt: Date?
 
     public static let maxSubagents = 50
 
@@ -96,6 +99,8 @@ public struct AgentSession: Identifiable, Equatable, Sendable {
         self.failure = nil
         self.turnEnded = false
         self.subagents = []
+        self.processID = nil
+        self.processSeenAt = nil
     }
 }
 
@@ -177,9 +182,11 @@ public struct AgentEvent: Sendable, Equatable {
     public var transcriptPath: String?
     public var agentID: String?
     public var agentType: String?
+    public var processID: Int32?
 
     public init(key: SessionKey, kind: Kind, time: Date, cwd: String? = nil, model: String? = nil, fromHook: Bool,
-                transcriptPath: String? = nil, agentID: String? = nil, agentType: String? = nil) {
+                transcriptPath: String? = nil, agentID: String? = nil, agentType: String? = nil,
+                processID: Int32? = nil) {
         self.key = key
         self.kind = kind
         self.time = time
@@ -189,5 +196,6 @@ public struct AgentEvent: Sendable, Equatable {
         self.transcriptPath = transcriptPath
         self.agentID = agentID
         self.agentType = agentType
+        self.processID = processID
     }
 }

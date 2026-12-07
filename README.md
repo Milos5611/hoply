@@ -2,10 +2,10 @@
 
 **A Mac menu bar app that shows what your AI coding agents are doing, what they cost, and when they need you.**
 
-Hoply watches Claude Code, Codex CLI, Copilot CLI, Copilot in JetBrains and Qwen Code, plus the model servers you run
-yourself. It groups live sessions by repository, moves any session that is waiting on you to the top, and keeps its
-own usage history, so you can see what each run cost and how much of your Claude plan is left. It's for people who
-run several agents at once and would rather not keep checking terminals. Everything stays on your Mac.
+Hoply watches Claude Code, Codex CLI, Copilot CLI, Antigravity CLI, Copilot in JetBrains and Qwen Code, plus the model
+servers you run yourself. It groups live sessions by repository, moves any session that is waiting on you to the top,
+and keeps its own usage history, so you can see what each run cost and how much of your Claude plan is left. It's for
+people who run several agents at once and would rather not keep checking terminals. Everything stays on your Mac.
 
 <p align="center">
   <img src="docs/images/demo.gif" width="100%" alt="Hoply on a Mac desktop: the menu bar panel as agent sessions arrive, the ⌥Space palette searching sessions, and the Dashboard with sessions, spending, local model stats and plan limits.">
@@ -52,21 +52,26 @@ That's it: start an agent and its session shows up in the panel within a second.
 - **Codex CLI:** hooks in `~/.codex/hooks.json`.
 - **Copilot CLI:** a hooks file at `~/.copilot/hooks/hoply.json`. Disconnect renames it instead of deleting it.
   Copilot's agent in JetBrains IDEs runs the same hooks, so its sessions show up too, as Copilot CLI.
+- **Antigravity CLI (`agy`):** a named hook `hoply` in `~/.gemini/config/hooks.json`, next to your own named hooks.
+  It only reports (session start, each model call, each finished tool, the end of a turn) and always answers `agy`
+  with `{}`, so it never asks you anything or blocks a tool, also when Hoply isn't running. `agy` has no session-end
+  hook, so Hoply ends the session when the `agy` process its hooks came from quits.
 
 Hoply backs a file up before changing it, keeps your own hooks and settings, and touches only its own entries, so
 connecting again is safe. If you change Hoply's port, the Agents card says Update, and pressing it rewrites the hooks
 (Codex then asks you to trust them again). If your agent config lives somewhere else (`CLAUDE_CONFIG_DIR`,
-`CODEX_HOME`, `COPILOT_HOME`), set the folders in Settings → History.
+`CODEX_HOME`, `COPILOT_HOME`; for Antigravity, whose `agy` has no such variable, Hoply's own `HOPLY_GEMINI_HOME`), set
+the folders in Settings → History.
 
 Copilot in JetBrains, Qwen Code, model servers and Claude plan limits take one more step each; see
 [Manual setup](#manual-setup).
 
 ## What it does
 
-- **Live sessions** for Claude Code, Codex CLI, Copilot CLI, Copilot in JetBrains and Qwen Code, grouped by
-  repository (worktrees and subfolders share a card). Each row shows the state (working, your turn, needs permission,
-  limited, ended), the task, the model, the last tool, tokens and cost, plus live subagents and a context-window
-  warning.
+- **Live sessions** for Claude Code, Codex CLI, Copilot CLI, Antigravity CLI, Copilot in JetBrains and Qwen Code,
+  grouped by repository (worktrees and subfolders share a card). Each row shows the state (working, your turn, needs
+  permission, limited, ended), the task, the model, the last tool, tokens and cost, plus live subagents and a
+  context-window warning.
 - **Waiting on you.** Sessions that need you move to the top of the panel, with a notification that says why: a
   permission prompt, a question, a finished turn, a usage limit or an error. A turn shorter than 10 seconds ends
   without one (Settings → Notifications sets the delay, or Always), and quiet hours and per-project mute keep it calm.
@@ -83,12 +88,13 @@ Copilot in JetBrains, Qwen Code, model servers and Claude plan limits take one m
 - **Plan limits.** Claude's 5-hour and weekly windows (including model-specific weekly ones) and Codex's (5-hour and
   weekly, or 30 days on the free plan, with the plan's name): your pace against the clock, burn rate, a projection at
   reset, and alerts at 80% and 95%. Codex's come from its own session files, with no login and no network request.
+  Antigravity's weekly Gemini limit comes from `agy usage` (hoply.dev and Homebrew builds only).
 - **Command palette** on ⌥Space, from any app: sessions, projects, Dashboard pages and actions. Resume a finished
   session in Terminal.
 - **A Dashboard window** with Overview, Projects, Sessions, Spending, Local model and Limits pages.
-- **Storage.** A Dashboard page with a tree of what Claude Code, Copilot CLI and Codex CLI keep on your Mac
-  (scratchpads, transcripts, session files, caches, logs), largest first and linked to Hoply's sessions. Move what you
-  pick to the Trash; running sessions, agent settings and databases are never touched.
+- **Storage.** A Dashboard page with a tree of what Claude Code, Copilot CLI, Codex CLI and Antigravity CLI keep on
+  your Mac (scratchpads, transcripts, session files, caches, logs), largest first and linked to Hoply's sessions. Move
+  what you pick to the Trash; running sessions, agent settings and databases are never touched.
 
 ### What each source reports
 
@@ -96,12 +102,14 @@ Copilot in JetBrains, Qwen Code, model servers and Claude plan limits take one m
 |---|---|---|
 | Claude Code | hooks for state; usage from its transcripts (its OpenTelemetry logs add live counts) | working / needs permission / your turn, task title, last tool, tokens, cost |
 | Codex CLI | hooks for state; usage from its session files in `~/.codex/sessions` | working / needs permission / your turn, thread name, last tool, tokens, API-equivalent cost, subagents, context window |
+| Antigravity CLI | hooks for state; usage from each conversation's `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl` | working / your turn (it has no permission or question event) / ended when `agy` quits, conversation title, last tool, tokens, API-equivalent cost |
 | Copilot CLI (and Copilot's agent in JetBrains) | hooks for state; usage from its own `~/.copilot/session-store.db` and each session's `~/.copilot/session-state/<id>/events.jsonl` | working / needs permission / your turn, task title, model, last tool, AI units, premium requests |
 | Copilot in JetBrains | OpenTelemetry, when its agent doesn't run the Copilot CLI hooks | working / idle, tokens |
 | Qwen Code | OpenTelemetry, stored by Hoply | working / idle, prompt title, tokens |
 | Model servers | Prometheus `/metrics` or the server's model list | model, running and queued requests, tokens/s, KV cache |
 | Claude plan | your own Claude Code login, read from the Keychain | 5-hour and weekly usage, pace, reset times |
 | Codex plan | the rate limits Codex writes into its session files with each response | 5-hour and weekly usage (30 days on the free plan), plan, pace, reset times |
+| Antigravity plan | `agy usage --json`, run by Hoply while you use Antigravity (not in the Mac App Store edition) | weekly usage per model group (Gemini today), pace, reset time |
 
 Anything else that talks to your model server, such as a chat app, shows up in that server's card too.
 
@@ -127,7 +135,13 @@ Anything else that talks to your model server, such as a chat app, shows up in t
     price table) the same way, so the Dashboard can show all of them. It is on by default while the iCloud link is
     on; turning off "Share history with your other Macs" deletes this Mac's summaries from iCloud, and turning the
     link off removes the summaries other Macs sent from this Mac.
-- Agent records (transcripts, Codex session files, Copilot's database and session files) are read, never changed.
+- Hoply also runs one command that goes online by itself: `agy usage --json`, the Antigravity CLI's own quota
+  command, which asks Google with your own Antigravity sign-in. Hoply runs it only when `agy` is installed and an
+  Antigravity conversation changed in the last 15 minutes, at most once every 10 minutes, one at a time and stopped
+  after 20 seconds, and keeps only the remaining share and reset time of each bucket. The Mac App Store edition never
+  runs it.
+- Agent records (transcripts, Codex session files, Copilot's database and session files, Antigravity's conversation
+  transcripts) are read, never changed.
   The exceptions are things you ask for: Connect writes the hook config above, and Storage moves the files and folders
   you pick to the Trash.
 - Usage history lives in `~/Library/Application Support/Hoply/hoply.sqlite`, with the summaries from your other Macs
@@ -141,7 +155,7 @@ More detail in the [privacy policy](https://hoply.dev/privacy).
 
 ## Manual setup
 
-Settings → Agents connects Claude Code, Codex CLI and Copilot CLI. Everything else is set up here. The
+Settings → Agents connects Claude Code, Codex CLI, Copilot CLI and Antigravity CLI. Everything else is set up here. The
 [setup guide](https://hoply.dev/guide) has the same steps with more context.
 
 **Copilot in JetBrains.** Open Settings → Tools → GitHub Copilot → Chat, turn on the OpenTelemetry export, and set
@@ -172,6 +186,10 @@ says the login expired, open Claude Code once and it refreshes the token.
 response, and they appear on the Limits page once you use Codex. They are kept in Hoply's usage history, so the
 Claude limits switch doesn't affect them.
 
+**Antigravity plan limits** need no setup in the hoply.dev and Homebrew builds. While you use Antigravity CLI, Hoply
+runs `agy usage --json` at most every 10 minutes and keeps each bucket (the weekly Gemini limit today) in its usage
+history, like Codex's. The Mac App Store edition doesn't run other programs, so it shows no Antigravity limits.
+
 **Codex OpenTelemetry (optional).** Codex's session files already give Hoply its usage. For live token counts as well,
 add an `[otel]` exporter to Codex's `config.toml`: `otlp-http` with `protocol = "json"` and the endpoint
 `http://127.0.0.1:4318/v1/logs`. Hoply never writes `config.toml` itself.
@@ -199,6 +217,12 @@ nothing is counted twice:
   read-only, so this also has history from before Hoply. A call's tokens are the growth of the session's running
   total, and a forked session's copy of its parent's calls is counted once. Prices are API-equivalent: a ChatGPT plan
   doesn't bill per token, and the files don't say whether a call ran in a faster, dearer tier.
+- **Antigravity CLI:** each conversation's `transcript.jsonl` under `~/.gemini/antigravity-cli/brain/`, read-only,
+  one row per model call (`PLANNER_RESPONSE`: model, uncached input, cache reads, output with thinking), keyed by
+  conversation and step, so a file `agy` writes again is never counted twice. Titles and project folders come from
+  `~/.gemini/antigravity-cli/cache/conversation_metadata.json` and `last_conversations.json`. Gemini 4 Hydrogen is
+  priced at Google's Gemini API list price for every effort level (`gemini-4-hydrogen-low` … `-xhigh`); other models
+  show as unpriced until you type a price in Settings → Pricing.
 - **Copilot CLI:** its own `~/.copilot/session-store.db` (or `$COPILOT_HOME`), read-only, checked every 10 seconds,
   and each session's `~/.copilot/session-state/<id>/events.jsonl`, read as it grows. Copilot's agent in JetBrains
   writes only the session files. A session's usage comes from whichever of the two recorded it first, so it is never
@@ -265,7 +289,7 @@ restart running sessions.
 - Hoply waits up to 29½ minutes for each reply (the hook's timeout is 30 minutes); then the turn ends as usual.
 - Claude Code's permission prompts get Allow and Deny, as with Approve from Hoply. Copilot's and Codex's aren't held.
 - The Mac doesn't sleep while idle. Closing the lid on battery still puts it to sleep.
-- Only at the moment a turn ends: a session that is already idle can't be woken. Codex CLI isn't held. Copilot in
+- Only at the moment a turn ends: a session that is already idle can't be woken. Codex CLI and Antigravity CLI aren't held. Copilot in
   JetBrains runs the same hooks, but whether it waits for the reply is unverified.
 - Leaving Away mode, quitting Hoply or Hoply not running lets every held turn end as it would have.
 - Reply on a notification asks macOS to unlock first, like Allow.
@@ -279,10 +303,10 @@ restart running sessions.
 and actions. Type `>` to list actions only. Return runs the highlighted row and ⌘Return its second action;
 things you pick often rank higher.
 
-- **Resume:** Return on a finished Claude Code, Codex CLI, Copilot CLI or Qwen Code session writes a small `.command`
-  script (`cd` into the session's folder, then the agent's own resume command, such as `claude --resume <id>`) to
-  `~/Library/Application Support/Hoply/Resume/` and opens it in Terminal. Copilot in JetBrains sessions open in the
-  Dashboard instead. A live session is never resumed.
+- **Resume:** Return on a finished Claude Code, Codex CLI, Copilot CLI, Antigravity CLI or Qwen Code session writes a
+  small `.command` script (`cd` into the session's folder, then the agent's own resume command, such as `claude
+  --resume <id>`) to `~/Library/Application Support/Hoply/Resume/` and opens it in Terminal. Copilot in JetBrains
+  sessions open in the Dashboard instead. A live session is never resumed.
 - **Shortcut:** change it or turn the palette off in Settings → Command palette, which also shows whether the shortcut
   has fired. If ⌥Space does nothing, macOS or another app owns it; use ⌃⌥Space or record another combination. The
   panel's search button and the menu bar icon's right-click menu open the palette too.
@@ -297,6 +321,11 @@ things you pick often rank higher.
 - Copilot in JetBrains through OpenTelemetry alone, and Qwen Code, have no hooks Hoply can use, so they show only
   working and idle, never "needs permission" or "your turn".
 - OTLP over gRPC and gzip-compressed bodies aren't supported; use HTTP without compression.
+- Antigravity CLI has no permission, question or session-end hook: its sessions show working and your turn, never
+  "needs permission", and end when the `agy` process quits (Hoply reads the process id its hooks send; in the Mac App
+  Store edition, if macOS won't let Hoply see the process, a finished conversation leaves the panel after 4 hours
+  without activity). Its transcripts are an internal format; Hoply is tested against `agy` 1.5.25. Only the CLI is
+  supported, not the Antigravity IDE or desktop app.
 - Codex CLI's session files are an internal format that changes between versions. Hoply is tested against files from
   Codex 0.98 and 0.144.
 - Codex limits move only when Codex runs on this Mac, since they come from its session files. Codex used on another
@@ -337,6 +366,6 @@ The code is MIT; see [LICENSE](LICENSE).
 matching `HoplyMark` glyph), which identify the official app. If you ship a fork or a build of your own, give it its
 own name and icon, so nobody mistakes it for an official release.
 
-Hoply is an independent project. It isn't affiliated with, endorsed by or sponsored by Anthropic, OpenAI, GitHub or
-Microsoft. Claude, Claude Code, Codex, GitHub and Copilot are trademarks of their owners and are named here only to say
-what Hoply works with.
+Hoply is an independent project. It isn't affiliated with, endorsed by or sponsored by Anthropic, OpenAI, Google, GitHub
+or Microsoft. Claude, Claude Code, Codex, GitHub, Copilot, Antigravity and Gemini are trademarks of their owners and
+are named here only to say what Hoply works with.

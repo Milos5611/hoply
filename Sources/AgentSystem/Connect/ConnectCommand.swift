@@ -2,7 +2,7 @@ import AgentKit
 import Foundation
 
 public enum ConnectCommand {
-    public static let usage = "Usage: Hoply --connect|--disconnect [claude-code] [copilot-cli] [codex-cli]"
+    public static let usage = "Usage: Hoply --connect|--disconnect [claude-code] [copilot-cli] [codex-cli] [antigravity-cli]"
 
     public static func isRequested(_ arguments: [String]) -> Bool {
         arguments.contains("--connect") || arguments.contains("--disconnect")
@@ -51,17 +51,23 @@ public enum ConnectCommand {
             port = settings.port
         }
 
-        // An explicit environment variable wins over the app's saved folder, so a scratch run never edits the real one.
+        // An explicit environment variable wins over the app's saved folder. `agy` has no variable of its own, so a run
+        // that names other agents' scratch folders but not `HOPLY_GEMINI_HOME` leaves the real ~/.gemini alone.
         let connector = AgentConnector(
             claudeConfigDirectory: directory(.claude, settings: settings, environment: environment, home: home),
             copilotHome: directory(.copilot, settings: settings, environment: environment, home: home),
             codexHome: directory(.codex, settings: settings, environment: environment, home: home),
+            geminiHome: directory(.gemini, settings: settings, environment: environment, home: home),
             port: port, edition: edition, now: now)
 
         var failed = false
         for agent in named.isEmpty ? ConnectableAgent.allCases : named {
             if named.isEmpty, !connector.isInstalled(agent) {
                 output("\(agent.displayName): not found, skipped")
+                continue
+            }
+            if named.isEmpty, skippedInScratchRun(environment).contains(agent.folder) {
+                output("\(agent.displayName): skipped, set \(agent.folder.environmentKey) for a scratch copy too")
                 continue
             }
             do {
@@ -73,6 +79,14 @@ public enum ConnectCommand {
             }
         }
         return failed ? 1 : 0
+    }
+
+    // A run that points other agents at scratch folders must not fall back to a real folder only Hoply's variable moves.
+    public static func skippedInScratchRun(_ environment: [String: String]) -> Set<AgentFolder> {
+        func isSet(_ folder: AgentFolder) -> Bool { !(environment[folder.environmentKey] ?? "").isEmpty }
+        return Set(AgentFolder.allCases.filter { folder in
+            folder.hasHoplyOnlyVariable && !isSet(folder) && AgentFolder.allCases.contains { $0 != folder && isSet($0) }
+        })
     }
 
     static func directory(_ folder: AgentFolder, settings: AppSettings, environment: [String: String],
@@ -92,7 +106,7 @@ public enum ConnectCommand {
             + (outcome.renamedPath.map { ["renamed to \(($0 as NSString).lastPathComponent)"] } ?? [])
         let restart: String
         switch outcome.agent {
-        case .claudeCode where connecting: restart = "; restart running sessions"
+        case .claudeCode where connecting, .antigravityCLI where connecting: restart = "; restart running sessions"
         case .codexCLI where connecting: restart = "; run /hooks in Codex to trust them, then restart running sessions"
         default: restart = ""
         }

@@ -6,6 +6,8 @@ public struct LedgerConfiguration: Sendable, Equatable {
     public var claudeConfigDirectory: String
     public var copilotHome: String
     public var codexHome: String?
+    public var geminiHome: String?
+    public var readsAntigravityUsage: Bool
     public var pricingOverridesURL: URL?
     public var localModelPatterns: [String]
     public var referenceModel: String
@@ -25,7 +27,10 @@ public struct LedgerConfiguration: Sendable, Equatable {
                 watchForChanges: Bool = true, rescanInterval: Duration = .seconds(60),
                 copilotPollInterval: Duration = .seconds(10), priceAliases: [String: String] = [:],
                 codexHome: String? = nil, folders: Set<AgentFolder> = Set(AgentFolder.allCases),
-                customPrices: [String: CustomModelPrice] = [:]) {
+                customPrices: [String: CustomModelPrice] = [:], geminiHome: String? = nil,
+                readsAntigravityUsage: Bool = false) {
+        self.geminiHome = geminiHome
+        self.readsAntigravityUsage = readsAntigravityUsage
         self.priceAliases = priceAliases
         self.customPrices = customPrices
         self.folders = folders
@@ -52,7 +57,8 @@ public struct LedgerConfiguration: Sendable, Equatable {
         self.init(claudeConfigDirectory: path(.claude), copilotHome: path(.copilot),
                   localModelPatterns: settings.localModelPatterns, referenceModel: settings.referenceModel,
                   priceAliases: settings.priceAliases, codexHome: path(.codex), folders: Set(readable),
-                  customPrices: settings.customPrices)
+                  customPrices: settings.customPrices, geminiHome: path(.gemini),
+                  readsAntigravityUsage: edition.runsAgentCommands)
     }
 }
 
@@ -73,6 +79,7 @@ public struct Ledger: Sendable {
         reader = try StoreReader(path: configuration.databasePath)
         let folders = configuration.folders
         let copilot = folders.contains(.copilot)
+        let antigravity = folders.contains(.gemini) ? configuration.geminiHome : nil
         ingest = IngestCoordinator(store: store,
                                    claude: folders.contains(.claude)
                                        ? ClaudeTranscriptIngester(configDirectory: configuration.claudeConfigDirectory)
@@ -81,6 +88,9 @@ public struct Ledger: Sendable {
                                    codex: folders.contains(.codex)
                                        ? configuration.codexHome.map { CodexRolloutIngester(home: $0) } : nil,
                                    copilotEvents: copilot ? CopilotEventsIngester(home: configuration.copilotHome) : nil,
+                                   antigravity: antigravity.map { AntigravityTranscriptIngester(home: $0) },
+                                   antigravityUsage: antigravity != nil && configuration.readsAntigravityUsage
+                                       ? AntigravityUsageReader() : nil,
                                    watch: configuration.watchForChanges, rescanInterval: configuration.rescanInterval,
                                    copilotPollInterval: configuration.copilotPollInterval)
     }
@@ -91,6 +101,10 @@ public struct Ledger: Sendable {
 
     public func record(_ usage: [UsageRecord], prompts: [PromptRecord] = []) async {
         await ingest.record(usage, prompts: prompts)
+    }
+
+    public func notePlaces(_ places: [SessionKey: String]) async {
+        await ingest.notePlaces(places)
     }
 
     public func pollCopilot(sessions: [String] = []) async {

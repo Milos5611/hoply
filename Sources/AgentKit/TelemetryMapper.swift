@@ -42,6 +42,7 @@ public enum TelemetryMapper {
         case .qwenCode: kind = qwenKind(record)
         case .copilotCLI, .copilotIDE: kind = genAIKind(record)
         case .codexCLI: kind = codexKind(record)
+        case .antigravityCLI: return nil
         }
         return AgentEvent(key: key, kind: kind, time: time, model: model, fromHook: false)
     }

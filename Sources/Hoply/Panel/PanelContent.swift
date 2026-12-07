@@ -240,7 +240,7 @@ struct EmptySessionsCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("No agent sessions yet")
                         .font(.system(size: 13, weight: .medium))
-                    Text("Start Claude Code, Copilot or Qwen Code once they're connected in Settings → Agents. Sessions appear here as they report in.")
+                    Text("Start Claude Code, Codex, Antigravity, Copilot or Qwen Code once they're connected in Settings → Agents. Sessions appear here as they report in.")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

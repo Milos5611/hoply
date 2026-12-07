@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: scripts/install.sh [--uninstall]
-#   Builds Hoply.app into ~/Applications, connects Claude Code, Codex CLI and Copilot CLI (`Hoply --connect`), and opens it.
+#   Builds Hoply.app into ~/Applications, connects Claude Code, Codex CLI, Copilot CLI and Antigravity CLI
+#   (`Hoply --connect`), and opens it.
 #   --uninstall disconnects them (`Hoply --disconnect`); the app stays in ~/Applications.
 # Env: HOPLY_PORT (default: the app's saved port, else 4318), CLAUDE_CONFIG_DIR (default ~/.claude),
 #      CODEX_HOME (default ~/.codex), COPILOT_HOME (default ~/.copilot),

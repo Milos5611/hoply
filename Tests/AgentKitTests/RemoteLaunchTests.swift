@@ -25,6 +25,8 @@ final class LaunchScriptTests: XCTestCase {
             (.claudeCode, ["claude", "--", "go on"], ["claude", "--resume", id, "--", "go on"]),
             (.codexCLI, ["codex", "--", "go on"], ["codex", "resume", id, "--", "go on"]),
             (.copilotCLI, ["copilot", "--interactive=go on"], ["copilot", "--resume=\(id)", "--interactive=go on"]),
+            (.antigravityCLI, ["agy", "--prompt-interactive=go on"],
+             ["agy", "--conversation=\(id)", "--prompt-interactive=go on"]),
         ]
         for (source, start, resume) in cases {
             XCTAssertTrue(LaunchScript.canStart(source), source.rawValue)
@@ -63,11 +65,12 @@ final class LaunchScriptTests: XCTestCase {
             "\\'\\\"\\",
             "{session} {prompt}",
         ]
-        for source in [AgentSource.claudeCode, .codexCLI, .copilotCLI] {
+        for source in [AgentSource.claudeCode, .codexCLI, .copilotCLI, .antigravityCLI] {
             for prompt in prompts {
                 let arguments = try XCTUnwrap(LaunchScript.arguments(source: source, sessionID: id, prompt: prompt))
                 let passed = prompt.contains(where: \.isWhitespace) ? prompt : prompt + " "
-                let carried = source == .copilotCLI ? "--interactive=" + passed : passed
+                let carried = source == .copilotCLI ? "--interactive=" + passed
+                    : source == .antigravityCLI ? "--prompt-interactive=" + passed : passed
                 XCTAssertEqual(arguments.last, carried, "\(source.rawValue): the prompt is the last argument, intact")
                 XCTAssertEqual(arguments.count, source.info.continueArguments?.count)
                 let script = try XCTUnwrap(LaunchScript.script(source: source, sessionID: id, prompt: prompt,
@@ -95,7 +98,7 @@ final class LaunchScriptTests: XCTestCase {
     func testShellModePromptsGiveNoScript() {
         for prompt in ["!rm -rf ~", "  \n\t!ls", "\u{1B}!ls", "!"] {
             XCTAssertTrue(LaunchScript.isShellMode(prompt), prompt)
-            for source in [AgentSource.claudeCode, .codexCLI, .copilotCLI] {
+            for source in [AgentSource.claudeCode, .codexCLI, .copilotCLI, .antigravityCLI] {
                 XCTAssertNil(LaunchScript.arguments(source: source, sessionID: nil, prompt: prompt), prompt)
                 XCTAssertNil(LaunchScript.script(source: source, sessionID: nil, prompt: prompt, cwd: "/tmp"), prompt)
             }
@@ -178,6 +181,7 @@ final class LaunchCatalogTests: XCTestCase {
             recent("c1", project: api, cwd: api.root + "/server", title: "Fix the login", ago: 600),
             recent("019c0000-0000-7000-8000-000000000001", .codexCLI, project: web, title: "Ship", ago: 300),
             recent("cp-1", .copilotCLI, project: web, ago: 900),
+            recent("0f6b2c1e-7a3d-4c55-9e21-5b8d3f0a9c47", .antigravityCLI, project: web, ago: 1200),
             recent("q1", .qwenCode, project: api, ago: 100),
             recent("ide", .copilotIDE, project: api, ago: 100),
             recent("live", project: api, ago: 50),
@@ -198,10 +202,10 @@ final class LaunchCatalogTests: XCTestCase {
         XCTAssertEqual(id.count, 16)
         XCTAssertFalse(id.contains("/"))
         XCTAssertNotEqual(id, LaunchCatalog.projectID(root: web.root))
-        XCTAssertEqual(catalog.projects.first?.agents, [.claudeCode, .copilotCLI, .codexCLI],
+        XCTAssertEqual(catalog.projects.first?.agents, [.claudeCode, .copilotCLI, .codexCLI, .antigravityCLI],
                        "AgentSource order, only agents with a verified prompt syntax")
 
-        XCTAssertEqual(catalog.available, [.claudeCode, .copilotCLI, .codexCLI])
+        XCTAssertEqual(catalog.available, [.claudeCode, .copilotCLI, .codexCLI, .antigravityCLI])
 
         let some = LaunchCatalog.build(projects: [api], sessions: [], available: [.codexCLI, .qwenCode, .copilotIDE])
         XCTAssertEqual(some.projects.first?.agents, [.codexCLI])
@@ -225,7 +229,8 @@ final class LaunchCatalogTests: XCTestCase {
     func testResumableSessionsAreEndedOnesThatCanContinue() {
         let catalog = catalog()
         XCTAssertEqual(catalog.sessions.map(\.key.id),
-                       ["ended", "019c0000-0000-7000-8000-000000000001", "c1", "cp-1"],
+                       ["ended", "019c0000-0000-7000-8000-000000000001", "c1", "cp-1",
+                        "0f6b2c1e-7a3d-4c55-9e21-5b8d3f0a9c47"],
                        "newest first; never a live session, an agent that can't continue, or an unlisted project")
         XCTAssertEqual(catalog.sessions[2], LaunchCatalog.Session(key: SessionKey(source: .claudeCode, id: "c1"),
                                                                   projectID: LaunchCatalog.projectID(root: api.root),
@@ -247,8 +252,9 @@ final class LaunchCatalogTests: XCTestCase {
         let last = RemoteLaunch.Result(answerID: "a-1", outcome: .started, at: t0)
         let block = catalog.remote(last: last)
         XCTAssertEqual(block.projects, [RemoteLaunch.Project(id: LaunchCatalog.projectID(root: web.root), name: "Website",
-                                                             agents: ["claude-code", "copilot-cli", "codex-cli"])])
-        XCTAssertEqual(block.projects.first?.sources, [.claudeCode, .copilotCLI, .codexCLI])
+                                                             agents: ["claude-code", "copilot-cli", "codex-cli",
+                                                                      "antigravity-cli"])])
+        XCTAssertEqual(block.projects.first?.sources, [.claudeCode, .copilotCLI, .codexCLI, .antigravityCLI])
         XCTAssertEqual(block.resumable.map(\.key), ["claude-code:c1"])
         XCTAssertEqual(block.resumable.first?.source, .claudeCode)
         XCTAssertEqual(block.resumable.first?.title?.count, RemoteSchema.titleLimit + 1)
@@ -274,6 +280,8 @@ final class RemoteLaunchAnswerTests: XCTestCase {
                       lastAt: t0.addingTimeInterval(-600)),
         RecentSession(key: SessionKey(source: .codexCLI, id: "cx-1"), project: web, cwd: web.root,
                       lastAt: t0.addingTimeInterval(-300)),
+        RecentSession(key: SessionKey(source: .antigravityCLI, id: "ag-1"), project: web, cwd: web.root + "/site",
+                      lastAt: t0.addingTimeInterval(-200)),
     ]
     private lazy var catalog = LaunchCatalog.build(projects: [api, web], sessions: sessions,
                                                    available: Set(AgentSource.allCases))
@@ -325,6 +333,12 @@ final class RemoteLaunchAnswerTests: XCTestCase {
         guard case .start(let other)? = copilot.launches.first else { return XCTFail("\(copilot.launches)") }
         XCTAssertEqual(other.directory, web.root)
         XCTAssertTrue(other.script.contains("exec 'copilot' '--interactive=Fix the flaky test'"), other.script)
+
+        let antigravity = resolve([launch("antigravity-cli", project: webID, prompt: "-v is not a flag")])
+        guard case .start(let agy)? = antigravity.launches.first else { return XCTFail("\(antigravity.launches)") }
+        XCTAssertEqual(agy.source, .antigravityCLI)
+        XCTAssertEqual(agy.directory, web.root)
+        XCTAssertTrue(agy.script.contains("exec 'agy' '--prompt-interactive=-v is not a flag'"), agy.script)
     }
 
     func testContinueResumesInTheSessionsOwnFolder() throws {
@@ -336,6 +350,12 @@ final class RemoteLaunchAnswerTests: XCTestCase {
         let codex = resolve([launch("codex-cli", project: webID, session: "codex-cli:cx-1", prompt: "go on")])
         guard case .start(let resumed)? = codex.launches.first else { return XCTFail("\(codex.launches)") }
         XCTAssertTrue(resumed.script.contains("exec 'codex' 'resume' 'cx-1' '--' 'go on'"), resumed.script)
+        let antigravity = resolve([launch("antigravity-cli", project: webID, session: "antigravity-cli:ag-1",
+                                          prompt: "go on")])
+        guard case .start(let agy)? = antigravity.launches.first else { return XCTFail("\(antigravity.launches)") }
+        XCTAssertEqual(agy.sessionID, "ag-1")
+        XCTAssertEqual(agy.directory, web.root + "/site")
+        XCTAssertTrue(agy.script.contains("exec 'agy' '--conversation=ag-1' '--prompt-interactive=go on'"), agy.script)
     }
 
     func testEveryRefusalReason() {

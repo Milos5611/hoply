@@ -33,8 +33,14 @@ public struct SessionBoard: Sendable {
         let existing = sessions[event.key]
         var session = existing ?? AgentSession(key: event.key, at: event.time)
 
-        if existing?.state == .ended, event.kind == .sessionStarted {
+        // `agy --conversation` resumes without a SessionStart; a new process is the new session.
+        let newProcess = event.processID.map { $0 != existing?.processID } ?? false
+        if existing?.state == .ended, event.kind == .sessionStarted || newProcess {
             session = AgentSession(key: event.key, at: event.time)
+        }
+        if let pid = event.processID, event.fromHook, session.processID != pid {
+            session.processID = pid
+            session.processSeenAt = event.time
         }
 
         // A hook that fires inside a subagent reports the subagent's cwd, which may be its own worktree.
@@ -116,7 +122,7 @@ public struct SessionBoard: Sendable {
 
         // Hooks own the state once they have spoken; delayed telemetry must not undo it.
         if !event.fromHook && session.hasLiveState { next = nil }
-        if session.state == .ended && event.kind != .sessionStarted && existing != nil { next = nil }
+        if session.state == .ended && event.kind != .sessionStarted && existing != nil && !newProcess { next = nil }
         // Work after a permission prompt or an answered question continues the turn; anything else starts one.
         let resting = existing == nil || session.state == .idle || (session.state == .yourTurn && !session.awaitsInput)
         if next != nil { session.awaitsInput = asksQuestion || (keepsQuestion && session.awaitsInput) }
@@ -180,10 +186,25 @@ public struct SessionBoard: Sendable {
         sweep(now: now).changes
     }
 
-    public mutating func sweep(now: Date) -> Sweep {
+    // `isRunning(pid, seenAt)`: false only when the process is gone, or its pid now names one started later.
+    public mutating func sweep(now: Date, isRunning: ((Int32, Date) -> Bool)? = nil) -> Sweep {
         var changes: [StateChange] = []
         var dropped: [AgentSession] = []
         for (key, session) in sessions {
+            if let isRunning, session.state != .ended, key.source.info.endsWhenProcessQuits,
+               let pid = session.processID, let seen = session.processSeenAt, !isRunning(pid, seen) {
+                var updated = session
+                updated.state = .ended
+                updated.stateSince = now
+                updated.turnEnded = true
+                for index in updated.subagents.indices where updated.subagents[index].isWorking {
+                    updated.subagents[index].endedAt = now
+                }
+                sessions[key] = updated
+                changes.append(StateChange(session: updated, from: session.state, to: .ended,
+                                           previousDuration: now.timeIntervalSince(session.stateSince)))
+                continue
+            }
             let silence = now.timeIntervalSince(session.lastEventAt)
             let expired = session.state == .ended && now.timeIntervalSince(session.stateSince) > keepEndedFor
             if silence > dropAfter || expired {

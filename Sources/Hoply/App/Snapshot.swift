@@ -175,7 +175,7 @@ enum Snapshot {
                 empty.limits?.samples = []
                 empty.limits?.projections = [:]
                 empty.limits?.copilot.allowance = 0
-                empty.codexLimits = [:]
+                empty.agentLimits = [:]
                 model.showPreview(settings: disconnected)
                 model.history.show(empty, page: .limits)
                 try render(DashboardView(plainSidebar: true).frame(width: 1180, height: 760), model: model, appearance: looks,
@@ -414,18 +414,55 @@ enum Snapshot {
             .environment(\.clock, model.clock)
             .background(surface))
         let frame = NSRect(origin: .zero, size: host.fittingSize)
-        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        let window = SnapshotWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.appearance = appearance
         window.contentView = host
         window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
         window.orderFrontRegardless()
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
-        host.cacheDisplay(in: host.bounds, to: bitmap)
+        var bitmap = capture(host)
+        // Fades and the caret's blink are timed: a frame equal to the one 0.1 s later is a settled one.
+        for _ in 0..<20 {
+            hideInsertionIndicators(in: host)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            guard let next = capture(host) else { break }
+            let settled = bitmap.map { Self.pixels(of: $0) == Self.pixels(of: next) } ?? false
+            bitmap = next
+            if settled { break }
+        }
         window.orderOut(nil)
-        try bitmap.representation(using: .png, properties: [:])?.write(to: file)
+        try bitmap?.representation(using: .png, properties: [:])?.write(to: file)
     }
+
+    private static func capture(_ host: NSView) -> NSBitmapImageRep? {
+        let size = host.bounds.size
+        guard let blank = NSBitmapImageRep(bitmapDataPlanes: nil,
+                                           pixelsWide: Int((size.width * SnapshotWindow.scale).rounded(.up)),
+                                           pixelsHigh: Int((size.height * SnapshotWindow.scale).rounded(.up)),
+                                           bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                           colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let bitmap = blank.retagging(with: .sRGB) else { return nil }
+        bitmap.size = size
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        return bitmap
+    }
+
+    private static func pixels(of bitmap: NSBitmapImageRep) -> Data {
+        bitmap.bitmapData.map { Data(bytes: $0, count: bitmap.bytesPerRow * bitmap.pixelsHigh) } ?? Data()
+    }
+
+    private static func hideInsertionIndicators(in view: NSView) {
+        if let indicator = view as? NSTextInsertionIndicator { indicator.displayMode = .hidden }
+        for subview in view.subviews { hideInsertionIndicators(in: subview) }
+    }
+}
+
+// Output must not depend on which screens the machine has (or whether any is awake): the window reports a fixed 2x.
+final class SnapshotWindow: NSWindow {
+    static let scale: CGFloat = 2
+
+    override var backingScaleFactor: CGFloat { Self.scale }
 }
 
 #if Sparkle

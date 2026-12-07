@@ -331,7 +331,14 @@ struct HistorySettings: View {
                         return model.settings.codexHome
                     }
                 }
-                Hint("Usage comes from Claude Code's transcripts, Codex CLI's session files, Copilot CLI's session store, and the OpenTelemetry of Copilot IDE and Qwen Code. Reindex re-reads the transcripts, Codex sessions and the Copilot store without deleting history; sessions indexed by an earlier version get their subagent names that way.")
+                LabeledRow("Gemini dir") {
+                    CommitField("~/.gemini", value: model.settings.geminiHome) { text in
+                        model.update { $0.geminiHome = text.trimmingCharacters(in: .whitespaces) }
+                        return model.settings.geminiHome
+                    }
+                    .help("Only for a scratch or demo copy of ~/.gemini: agy always reads ~/.gemini, so it ignores hooks Connect writes elsewhere")
+                }
+                Hint("Usage comes from Claude Code's transcripts, Codex CLI's session files, Antigravity CLI's conversation transcripts, Copilot CLI's session store, and the OpenTelemetry of Copilot IDE and Qwen Code. Reindex re-reads the transcripts, Codex and Antigravity sessions and the Copilot store without deleting history; sessions indexed by an earlier version get their subagent names that way.")
             }
         }
     }
@@ -599,7 +606,7 @@ struct NotificationSettings: View {
                     }
                     .help("For \"waiting for you\" banners, counted from the start of the turn. Permission prompts and questions always notify.")
                     SwitchRow("Plan limit alerts at 80% and 95%", isOn: $settings.limitAlertsEnabled)
-                        .help("Claude's windows while Claude plan limits are on, and Codex's from its session files")
+                        .help("Claude's windows while Claude plan limits are on, Codex's from its session files, and Antigravity's from agy usage")
                     SwitchRow("Local model offline for 2 minutes", isOn: $settings.localModelAlertsEnabled)
                     SwitchRow("Quiet hours", isOn: $settings.quietHoursEnabled)
                     if settings.quietHoursEnabled {

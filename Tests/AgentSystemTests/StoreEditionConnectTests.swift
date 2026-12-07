@@ -23,7 +23,7 @@ final class StoreEditionConnectTests: XCTestCase {
     private func connector(_ temp: TempDirectory, edition: Edition = .appStore, grants: FolderGrants? = nil,
                            port: Int = 4318) -> AgentConnector {
         AgentConnector(claudeConfigDirectory: temp.path("claude"), copilotHome: temp.path("copilot"),
-                       codexHome: temp.path("codex"), port: port, edition: edition, grants: grants ?? self.grants(),
+                       codexHome: temp.path("codex"), geminiHome: temp.path("gemini"), port: port, edition: edition, grants: grants ?? self.grants(),
                        now: fixedNow)
     }
 
@@ -60,7 +60,12 @@ final class StoreEditionConnectTests: XCTestCase {
             {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done", "timeout": 3}]}]}}
             """)
         try temp.mkdir("copilot")
+        let gemini = try temp.write("gemini/config/hooks.json", """
+            {"lint": {"PostToolUse": [{"matcher": "run_command", "hooks": [{"command": "./lint.sh"}]}]}}
+            """)
+        try temp.mkdir("gemini/antigravity-cli")
         let originalSettings = try parsed(settings)
+        let originalGemini = try parsed(gemini)
         let originalCodex = try parsed(codex)
         let grants = grants()
         for folder in AgentFolder.allCases {
@@ -83,38 +88,44 @@ final class StoreEditionConnectTests: XCTestCase {
         try connector.connect(.copilotCLI)
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: connector.copilotHooksPath)),
                        CopilotCLIHooks(port: 4318).fileContents)
-        XCTAssertEqual(connector.statuses(), [.claudeCode: .connected, .codexCLI: .connected, .copilotCLI: .connected])
+        XCTAssertNotNil(try connector.connect(.antigravityCLI).backupPath)
+        XCTAssertEqual(connector.statuses(), [.claudeCode: .connected, .codexCLI: .connected, .copilotCLI: .connected,
+                                              .antigravityCLI: .connected])
         XCTAssertFalse(try connector.connect(.claudeCode).changed, "no change, no write")
-        for directory in ["claude", "codex", "copilot/hooks"] {
+        for directory in ["claude", "codex", "copilot/hooks", "gemini/config"] {
             XCTAssertEqual(files(in: temp.path(directory), prefix: "."), [], "no temporary file left in \(directory)")
         }
 
         XCTAssertTrue(try connector.disconnect(.claudeCode).changed)
         XCTAssertTrue(try connector.disconnect(.codexCLI).changed)
+        XCTAssertTrue(try connector.disconnect(.antigravityCLI).changed)
+        XCTAssertTrue(SettingsJSON.same(try parsed(gemini), originalGemini))
         let removed = try connector.disconnect(.copilotCLI)
         XCTAssertEqual(removed.renamedPath, connector.copilotHooksPath + ".removed-" + stamp())
         XCTAssertTrue(SettingsJSON.same(try parsed(settings), originalSettings))
         XCTAssertTrue(SettingsJSON.same(try parsed(codex), originalCodex))
         XCTAssertEqual(connector.statuses(),
-                       [.claudeCode: .notConnected, .codexCLI: .notConnected, .copilotCLI: .notConnected])
+                       [.claudeCode: .notConnected, .codexCLI: .notConnected, .copilotCLI: .notConnected,
+                        .antigravityCLI: .notConnected])
     }
 
     func testOneHomeGrantConnectsAllThree() throws {
         let temp = try TempDirectory()
-        for name in ["claude", "codex", "copilot"] { try temp.mkdir(name) }
+        for name in ["claude", "codex", "copilot", "gemini/antigravity-cli"] { try temp.mkdir(name) }
         let grants = grants()
         try grants.grant(temp.url, for: .claude)
         let connector = connector(temp, grants: grants)
         for agent in ConnectableAgent.allCases {
             XCTAssertTrue(try connector.connect(agent).changed, "\(agent)")
         }
-        XCTAssertEqual(connector.statuses(), [.claudeCode: .connected, .codexCLI: .connected, .copilotCLI: .connected])
+        XCTAssertEqual(connector.statuses(), [.claudeCode: .connected, .codexCLI: .connected, .copilotCLI: .connected,
+                                              .antigravityCLI: .connected])
     }
 
     func testWithoutAGrantConnectAsksForTheAgentsFolder() throws {
         let temp = try TempDirectory()
         let settings = try temp.write("claude/settings.json", #"{"theme": "dark"}"#)
-        for name in ["codex", "copilot", "elsewhere"] { try temp.mkdir(name) }
+        for name in ["codex", "copilot", "gemini/antigravity-cli", "elsewhere"] { try temp.mkdir(name) }
         let grants = grants()
         try grants.grant(URL(fileURLWithPath: temp.path("elsewhere")), for: .claude)
         let connector = connector(temp, grants: grants)
