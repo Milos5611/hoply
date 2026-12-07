@@ -62,6 +62,7 @@ final class ICloudLink {
     @ObservationIgnored private var lastLaunch: RemoteLaunch.Result?
     @ObservationIgnored private var transcripts = TranscriptWatches()
     @ObservationIgnored private var transcriptRetry = RemoteRetry()
+    @ObservationIgnored private var phonePresentUntil: Date?
     @ObservationIgnored private var conversations: Conversations?
     @ObservationIgnored private var historySync: HistorySync?
     @ObservationIgnored private var historyDueAt: Date?
@@ -201,6 +202,7 @@ final class ICloudLink {
         fetchedAt = nil
         transcripts = TranscriptWatches()
         transcriptRetry = RemoteRetry()
+        phonePresentUntil = nil
         historyDueAt = nil
         historyFetchRequested = false
         let historySync = historySync
@@ -365,7 +367,7 @@ final class ICloudLink {
 
     private var pollInterval: TimeInterval {
         RemoteTranscriptPolicy.pollInterval(openRequests: opened.count, watching: !transcripts.isEmpty,
-                                            retry: transcriptRetry, now: Date())
+                                            phonePresentUntil: phonePresentUntil, retry: transcriptRetry, now: Date())
     }
 
     private func serveTranscripts(_ cloud: CloudLink, model: AppModel, device: String) async throws -> Bool {
@@ -495,6 +497,11 @@ final class ICloudLink {
                                                conversations: model.settings.iPhoneConversations, now: now)
         handled.formUnion(resolution.acknowledged)
         transcripts.add(resolution.transcripts, now: now)
+        if let presence = resolution.presence {
+            let until = RemoteLinkPolicy.phonePresentUntil(presence, now: now)
+            if phonePresentUntil.map({ $0 <= now }) ?? true, until > now { Log.icloud.debug("Phone present") }
+            phonePresentUntil = max(phonePresentUntil ?? until, until)
+        }
         for action in resolution.actions {
             apply(action, to: model)
         }

@@ -8,6 +8,7 @@ public struct RemoteAnswer: Codable, Sendable, Equatable, Identifiable {
         case away
         case launch
         case transcript
+        case presence
         case unknown
 
         public init(from decoder: any Decoder) throws {
@@ -92,6 +93,10 @@ public struct RemoteAnswer: Codable, Sendable, Equatable, Identifiable {
     public static func transcript(session: String, device: String, at time: Date = Date()) -> RemoteAnswer {
         RemoteAnswer(device: device, kind: .transcript, session: session, createdAt: time)
     }
+
+    public static func presence(device: String, at time: Date = Date()) -> RemoteAnswer {
+        RemoteAnswer(device: device, kind: .presence, createdAt: time)
+    }
 }
 
 public enum RemoteAction: Sendable, Equatable {
@@ -118,13 +123,15 @@ public struct RemoteResolution: Sendable, Equatable {
     public var acknowledged: [String]
     public var launches: [RemoteLaunchDecision]
     public var transcripts: [RemoteTranscriptOrder]
+    public var presence: Date?
 
     public init(actions: [RemoteAction] = [], acknowledged: [String] = [], launches: [RemoteLaunchDecision] = [],
-                transcripts: [RemoteTranscriptOrder] = []) {
+                transcripts: [RemoteTranscriptOrder] = [], presence: Date? = nil) {
         self.actions = actions
         self.acknowledged = acknowledged
         self.launches = launches
         self.transcripts = transcripts
+        self.presence = presence
     }
 }
 
@@ -187,6 +194,9 @@ public enum RemoteAnswers {
                 else { continue }
                 result.transcripts.append(RemoteTranscriptOrder(answerID: answer.id, session: session,
                                                                 createdAt: answer.createdAt))
+            case .presence:
+                guard answer.device != nil else { continue }
+                result.presence = max(result.presence ?? answer.createdAt, answer.createdAt)
             case .unknown:
                 continue
             }

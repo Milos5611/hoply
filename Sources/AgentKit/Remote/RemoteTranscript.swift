@@ -70,6 +70,7 @@ public enum RemoteTranscriptPolicy {
     public static let renewEvery: TimeInterval = 240
     public static let refreshEvery: TimeInterval = 10
     public static let phonePoll: TimeInterval = 5
+    public static let phonePollUntilServed: TimeInterval = 2
     public static let maxMessages = 200
     public static let textLimit = 10_000
     public static let toolLimit = 300

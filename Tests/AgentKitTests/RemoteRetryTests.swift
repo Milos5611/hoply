@@ -41,13 +41,25 @@ final class RemoteRetryTests: XCTestCase {
 
     func testWatchingPollsFastOnlyWhileTranscriptsAreNotBackingOff() {
         var retry = RemoteRetry()
-        let poll = RemoteTranscriptPolicy.pollInterval
+        func poll(_ open: Int, _ watching: Bool, _ retry: RemoteRetry, _ now: Date,
+                  present until: Date? = nil) -> TimeInterval {
+            RemoteTranscriptPolicy.pollInterval(openRequests: open, watching: watching, phonePresentUntil: until,
+                                                retry: retry, now: now)
+        }
         XCTAssertEqual(poll(0, false, retry, t0), RemoteLinkPolicy.pollIdle)
         XCTAssertEqual(poll(0, true, retry, t0), RemoteLinkPolicy.pollWhileOpen)
         retry.failed(now: t0)
         XCTAssertEqual(poll(0, true, retry, t0 + 1), RemoteLinkPolicy.pollIdle)
         XCTAssertEqual(poll(2, true, retry, t0 + 1), RemoteLinkPolicy.pollWhileOpen)
         XCTAssertEqual(poll(0, true, retry, t0 + 5), RemoteLinkPolicy.pollWhileOpen)
+        XCTAssertEqual(poll(0, true, retry, t0 + 1, present: t0 + 60), RemoteLinkPolicy.pollWhileOpen,
+                       "a present phone keeps answers fast while transcripts back off")
+        XCTAssertEqual(poll(0, false, RemoteRetry(), t0 + 60, present: t0 + 60), RemoteLinkPolicy.pollIdle)
+    }
+
+    func testThePhonePollsFasterUntilItsFirstTranscriptArrives() {
+        XCTAssertEqual(RemoteTranscriptPolicy.phonePollUntilServed, 2)
+        XCTAssertEqual(RemoteTranscriptPolicy.phonePoll, 5)
     }
 
     func testWaitWakesForRefreshesButNotBeforeTheTranscriptRetry() {

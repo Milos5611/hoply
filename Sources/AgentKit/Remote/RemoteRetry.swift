@@ -28,9 +28,11 @@ public struct RemoteRetry: Sendable, Equatable {
 }
 
 extension RemoteTranscriptPolicy {
-    public static func pollInterval(openRequests: Int, watching: Bool, retry: RemoteRetry, now: Date) -> TimeInterval {
+    public static func pollInterval(openRequests: Int, watching: Bool, phonePresentUntil: Date? = nil,
+                                    retry: RemoteRetry, now: Date) -> TimeInterval {
         watching && !retry.isWaiting(at: now)
-            ? RemoteLinkPolicy.pollWhileOpen : RemoteLinkPolicy.pollInterval(openRequests: openRequests)
+            ? RemoteLinkPolicy.pollWhileOpen
+            : RemoteLinkPolicy.pollInterval(openRequests: openRequests, phonePresentUntil: phonePresentUntil, now: now)
     }
 
     public static func wait(untilPoll: TimeInterval, watching: Bool, retry: RemoteRetry, now: Date) -> TimeInterval {

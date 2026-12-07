@@ -183,7 +183,9 @@ public enum RemoteLinkPolicy {
     public static let publishInterval: TimeInterval = 30
     public static let heartbeat: TimeInterval = 600
     public static let pollWhileOpen: TimeInterval = 5
-    public static let pollIdle: TimeInterval = 60
+    public static let pollIdle: TimeInterval = 15
+    public static let presenceRenewEvery: TimeInterval = 120
+    public static let presenceFor: TimeInterval = 300
 
     public static func shouldPublish(_ snapshot: RemoteSnapshot, last: RemoteSnapshot?, at lastAt: Date?,
                                      now: Date) -> Bool {
@@ -196,7 +198,12 @@ public enum RemoteLinkPolicy {
         return elapsed >= publishInterval
     }
 
-    public static func pollInterval(openRequests: Int) -> TimeInterval {
-        openRequests > 0 ? pollWhileOpen : pollIdle
+    // A phone clock ahead of the Mac's must not stretch the window.
+    public static func phonePresentUntil(_ presence: Date, now: Date) -> Date {
+        min(presence, now).addingTimeInterval(presenceFor + RemoteAnswers.clockTolerance)
+    }
+
+    public static func pollInterval(openRequests: Int, phonePresentUntil: Date? = nil, now: Date) -> TimeInterval {
+        openRequests > 0 || phonePresentUntil.map { now < $0 } == true ? pollWhileOpen : pollIdle
     }
 }

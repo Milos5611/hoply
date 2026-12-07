@@ -168,10 +168,33 @@ final class RemoteSnapshotTests: XCTestCase {
         XCTAssertTrue(RemoteLinkPolicy.shouldPublish(urgent, last: snapshot, at: start, now: start.addingTimeInterval(1)))
         snapshot.sessions.removeLast()
         XCTAssertTrue(RemoteLinkPolicy.shouldPublish(snapshot, last: later, at: start, now: start.addingTimeInterval(1)))
+    }
 
-        XCTAssertEqual(RemoteLinkPolicy.pollInterval(openRequests: 1), RemoteLinkPolicy.pollWhileOpen)
-        XCTAssertEqual(RemoteLinkPolicy.pollInterval(openRequests: 0), RemoteLinkPolicy.pollIdle)
-        XCTAssertLessThan(RemoteLinkPolicy.pollWhileOpen, RemoteLinkPolicy.pollIdle)
+    func testAnswersArePolledFastWhileRequestsAreOpenOrAPhoneIsPresent() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(RemoteLinkPolicy.pollIdle, 15)
+        XCTAssertEqual(RemoteLinkPolicy.pollWhileOpen, 5)
+        XCTAssertEqual(RemoteLinkPolicy.presenceRenewEvery, 120)
+        XCTAssertEqual(RemoteLinkPolicy.presenceFor, 300)
+        XCTAssertLessThan(RemoteLinkPolicy.presenceRenewEvery * 2, RemoteLinkPolicy.presenceFor,
+                          "one lost renewal keeps the phone present")
+        XCTAssertEqual(RemoteLinkPolicy.pollInterval(openRequests: 1, now: now), RemoteLinkPolicy.pollWhileOpen)
+        XCTAssertEqual(RemoteLinkPolicy.pollInterval(openRequests: 0, now: now), RemoteLinkPolicy.pollIdle)
+
+        let until = RemoteLinkPolicy.phonePresentUntil(now, now: now)
+        XCTAssertEqual(until, now + RemoteLinkPolicy.presenceFor + RemoteAnswers.clockTolerance)
+        let poll = { RemoteLinkPolicy.pollInterval(openRequests: 0, phonePresentUntil: until, now: $0) }
+        XCTAssertEqual(poll(now), RemoteLinkPolicy.pollWhileOpen)
+        XCTAssertEqual(poll(until - 1), RemoteLinkPolicy.pollWhileOpen)
+        XCTAssertEqual(poll(until), RemoteLinkPolicy.pollIdle, "after the window the Mac idles again")
+        XCTAssertEqual(RemoteLinkPolicy.pollInterval(openRequests: 2, phonePresentUntil: until, now: until + 1),
+                       RemoteLinkPolicy.pollWhileOpen)
+
+        XCTAssertEqual(RemoteLinkPolicy.phonePresentUntil(now - 100, now: now), until - 100,
+                       "a presence fetched late counts from when the phone wrote it")
+        XCTAssertLessThan(RemoteLinkPolicy.phonePresentUntil(now - 400, now: now), now)
+        XCTAssertEqual(RemoteLinkPolicy.phonePresentUntil(now + 3600, now: now), until,
+                       "a phone clock ahead of the Mac's doesn't stretch the window")
     }
 }
 
@@ -280,6 +303,37 @@ final class RemoteAnswerTests: XCTestCase {
                        "an away answer without a device is for every Mac")
     }
 
+    func testPresenceIsAcknowledgedAndReportsTheNewestTime() {
+        let first = RemoteAnswer.presence(device: device, at: at(5))
+        let renewed = RemoteAnswer.presence(device: device, at: at(125))
+        let result = resolve([renewed, first], now: at(130))
+        XCTAssertEqual(result.presence, at(125))
+        XCTAssertEqual(result.actions, [])
+        XCTAssertEqual(result.acknowledged, [first.id, renewed.id])
+        XCTAssertNil(resolve([]).presence)
+
+        var deviceless = RemoteAnswer.presence(device: device, at: at(5))
+        deviceless.device = nil
+        let none = resolve([deviceless])
+        XCTAssertNil(none.presence, "presence is always for one Mac")
+        XCTAssertEqual(none.acknowledged, [deviceless.id])
+
+        let old = resolve([first], now: at(5 + 3600))
+        XCTAssertEqual(old.presence, at(5), "the time is reported; the window decides")
+        XCTAssertEqual(old.acknowledged, [first.id])
+        XCTAssertNil(resolve([first], handled: [first.id]).presence)
+    }
+
+    func testAnswerKindsThisMacDoesNotKnowAreStillDeleted() throws {
+        let json = #"{"id":"n-1","kind":"nudge","device":"mac-1","createdAt":1800000005}"#
+        let newer = try RemoteSchema.decode(RemoteAnswer.self, from: Data(json.utf8))
+        XCTAssertEqual(newer.kind, .unknown)
+        let result = resolve([newer])
+        XCTAssertEqual(result.actions, [])
+        XCTAssertNil(result.presence)
+        XCTAssertEqual(result.acknowledged, ["n-1"])
+    }
+
     func testAnswersForUnknownOrClosedRequestsAreIgnoredAndDeleted() {
         var stray = RemoteAnswer.decide(.allow, to: approvalRequest, at: at(5))
         stray.requestID = "gone"
@@ -366,9 +420,13 @@ final class RemoteAnswerTests: XCTestCase {
         var foreign = RemoteAnswer.decide(.allow, to: approvalRequest, at: at(5))
         foreign.device = "mac-2"
         let otherAway = RemoteAnswer.away(true, device: "mac-2", at: at(6))
-        let result = resolve([foreign, otherAway])
+        let otherPresence = RemoteAnswer.presence(device: "mac-2", at: at(7))
+        let result = resolve([foreign, otherAway, otherPresence])
         XCTAssertEqual(result.actions, [])
         XCTAssertEqual(result.acknowledged, [])
+        XCTAssertNil(result.presence, "a phone open for another Mac doesn't speed this one up")
+        XCTAssertEqual(resolve([otherPresence], now: at(7 + RemoteAnswers.foreignLifetime + 1)).acknowledged,
+                       [otherPresence.id])
         let old = resolve([foreign], now: at(5 + RemoteAnswers.foreignLifetime + 1))
         XCTAssertEqual(old.actions, [])
         XCTAssertEqual(old.acknowledged, [foreign.id], "a day later nobody will apply it")
@@ -411,6 +469,16 @@ final class RemoteSchemaTests: XCTestCase {
         XCTAssertEqual(answerRecord.name, answer.id)
         XCTAssertEqual(answerRecord.kind, "reply")
         XCTAssertEqual(RemoteSchema.answer(from: answerRecord), answer)
+
+        let presence = RemoteAnswer.presence(device: "mac-1", at: t0)
+        let presenceRecord = try RemoteSchema.record(presence)
+        XCTAssertEqual(presenceRecord.type, RemoteSchema.RecordType.answer)
+        XCTAssertEqual(presenceRecord.kind, "presence")
+        XCTAssertEqual(RemoteSchema.answer(from: presenceRecord), presence)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: presenceRecord.payload) as? [String: Any])
+        XCTAssertEqual(Set(fields.keys), ["id", "kind", "device", "createdAt"])
+        XCTAssertEqual(fields["kind"] as? String, "presence")
+        XCTAssertEqual(fields["device"] as? String, "mac-1")
 
         XCTAssertNil(RemoteSchema.request(from: snapshotRecord))
         XCTAssertNil(RemoteSchema.answer(from: requestRecord))
