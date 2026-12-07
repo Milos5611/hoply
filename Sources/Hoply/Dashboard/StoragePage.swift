@@ -80,7 +80,7 @@ struct StorageTable: View {
         let rows = storage.rows
         Table(rows, selection: Binding(get: { storage.selection }, set: { storage.selection = $0 })) {
             TableColumn("Name") { row in
-                StorageNameCell(row: row)
+                StorageNameCell(row: row, storage: storage) { key in model.history.openSession(key) }
             }
             .width(min: 200, ideal: 290)
             TableColumn("Size") { row in
@@ -144,12 +144,12 @@ private struct StorageWhen: View {
 }
 
 struct StorageNameCell: View {
-    @Environment(AppModel.self) private var model
     @Environment(\.clock) private var clock
     let row: StorageRow
+    let storage: AgentStorage
+    let openSession: (SessionKey) -> Void
 
     var body: some View {
-        let storage = model.storage
         HStack(spacing: 6) {
             Color.clear.frame(width: CGFloat(row.depth) * 16, height: 1)
             if row.expandable {
@@ -224,7 +224,7 @@ struct StorageNameCell: View {
         switch row.kind {
         case .agent(let source), .nothing(let source): return source.displayName
         case .area(let summary): return summary.area.title
-        case .entry(let entry): return model.storage.title(of: entry)
+        case .entry(let entry): return storage.title(of: entry)
         case .loading: return "Measuring…"
         case .empty: return "Empty"
         case .failed(let reason): return "Couldn't read this folder: \(reason)"
@@ -232,7 +232,6 @@ struct StorageNameCell: View {
     }
 
     private var subtitle: String? {
-        let storage = model.storage
         switch row.kind {
         case .agent: return nil
         case .nothing: return "Keeps nothing Hoply can show"
@@ -255,7 +254,6 @@ struct StorageNameCell: View {
     }
 
     @ViewBuilder private var trailing: some View {
-        let storage = model.storage
         switch row.kind {
         case .area(let summary):
             if summary.area.id == .claudeScratchpads, summary.access.asksForGrant {
@@ -277,7 +275,7 @@ struct StorageNameCell: View {
             }
         case .entry(let entry):
             if let key = entry.session, storage.labels[key] != nil {
-                Button { model.history.openSession(key) } label: { Image(systemName: "arrow.forward.circle") }
+                Button { openSession(key) } label: { Image(systemName: "arrow.forward.circle") }
                     .buttonStyle(.borderless)
                     .tooltip("Show this session on the Sessions page")
             }
