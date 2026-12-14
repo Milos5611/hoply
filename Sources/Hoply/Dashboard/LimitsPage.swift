@@ -4,6 +4,7 @@ import SwiftUI
 
 struct LimitsPage: View {
     @Environment(\.clock) private var clock
+    @Environment(\.edition) private var edition
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -17,7 +18,7 @@ struct LimitsPage: View {
         let extras = model.settings.claudeLimitsEnabled && (live?.extraUsage != nil || live?.spend != nil) ? live : nil
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                PageHeader(title: "Limits", subtitle: "Claude, Codex and Antigravity plan windows, and Copilot premium requests")
+                PageHeader(title: "Limits", subtitle: edition.runsAgentCommands ? "Claude, Codex and Antigravity plan windows, and Copilot premium requests" : "Claude and Codex plan windows, and Copilot premium requests")
                 HistoryBanner()
                 if !codex.isEmpty || !antigravity.isEmpty {
                     LimitsProviderHeader(provider: .claude, detail: "Read with Claude Code's login every 3 minutes")

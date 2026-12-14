@@ -585,6 +585,7 @@ private struct PriceFields: View {
 
 struct NotificationSettings: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.edition) private var edition
     @Binding var settings: AppSettings
 
     var body: some View {
@@ -606,7 +607,7 @@ struct NotificationSettings: View {
                     }
                     .help("For \"waiting for you\" banners, counted from the start of the turn. Permission prompts and questions always notify.")
                     SwitchRow("Plan limit alerts at 80% and 95%", isOn: $settings.limitAlertsEnabled)
-                        .help("Claude's windows while Claude plan limits are on, Codex's from its session files, and Antigravity's from agy usage")
+                        .help(edition.runsAgentCommands ? "Claude's windows while Claude plan limits are on, Codex's from its session files, and Antigravity's from agy usage" : "Claude's windows while Claude plan limits are on, and Codex's from its session files")
                     SwitchRow("Local model offline for 2 minutes", isOn: $settings.localModelAlertsEnabled)
                     SwitchRow("Quiet hours", isOn: $settings.quietHoursEnabled)
                     if settings.quietHoursEnabled {

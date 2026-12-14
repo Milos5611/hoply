@@ -16,10 +16,10 @@ enum AppStoreShots {
         let live = model(now: now)
         live.showPreview(approvals: PreviewData.approvals(now: now), events: PreviewData.approvalEvents(now: now))
         keep(live, [PreviewData.approvalSession, SessionKey(source: .claudeCode, id: "pricing"),
-                    SessionKey(source: .codexCLI, id: "hero")])
+                    SessionKey(source: .antigravityCLI, id: "toggle")])
         try write(Composition(headline: "Your coding agents,\none menu bar",
                               subline: "Live sessions, permission prompts\nand today's spend, one click away.",
-                              scale: 2, layout: .captionLeading) {
+                              scale: 1.8, layout: .captionLeading) {
             PanelFrame {
                 PanelHeader()
                 PanelSections()

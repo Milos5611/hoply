@@ -4,7 +4,8 @@ import Foundation
 import XCTest
 
 final class StateSpansStoreTests: XCTestCase {
-    private let t0 = Date(timeIntervalSince1970: 1_794_200_000)
+    // Reopening a store prunes spans that ended over 30 days before the real clock, so t0 follows it: a fixed date ages out.
+    private let t0 = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / 86_400).rounded(.down) * 86_400 - 2 * 86_400)
     private let key = SessionKey(source: .claudeCode, id: "s1")
     private let other = SessionKey(source: .qwenCode, id: "q1")
 
