@@ -31,7 +31,11 @@ struct AgentSettings: View {
                 if edition.needsFolderGrants {
                     Hint("Connect asks macOS once for access to the agent's folder; Connect All asks once for your home folder.")
                 }
+                Hint("Connect also registers Hoply's read-only MCP server, so your agents can ask about sessions, spend, plan limits and budgets.")
                 Hint("Copilot CLI also covers Copilot's agent in JetBrains. Qwen Code is set up by hand: see the README.")
+                if model.budgets.denies {
+                    Hint("Qwen Code only alerts when a budget is reached. Copilot in JetBrains runs Copilot CLI's hooks, so a deny may reach it too.")
+                }
             }
         }
     }
@@ -42,6 +46,7 @@ struct AgentConnectionRow: View {
     let agent: ConnectableAgent
     let path: String
     let directory: String
+    @State private var copied: String?
 
     var body: some View {
         let connections = model.connections
@@ -78,11 +83,157 @@ struct AgentConnectionRow: View {
             if case .unreadable(let reason) = status {
                 message(reason, symbol: "exclamationmark.triangle.fill", color: .red, isError: true)
             }
+            let server = serverLine(status)
+            if model.budgets.denies || server != nil {
+                VStack(alignment: .leading, spacing: 3) {
+                    if model.budgets.denies {
+                        budgetLine(BudgetEnforcement.of(agent.source, connection: status))
+                    }
+                    if let server {
+                        serverRow(server)
+                    }
+                }
+            }
+            // A notice that asks to run a command says nothing new once the line above offers it.
+            if let notice = connections.mcpNotices[agent], notice.command == nil || server?.command == nil {
+                message(notice.text, symbol: notice.isError ? "exclamationmark.triangle.fill" : "info.circle",
+                        color: notice.isError ? .red : .orange, isError: notice.isError)
+                if let command = notice.command {
+                    commandRow(command)
+                }
+            }
             if let notice = connections.notices[agent] {
                 message(notice.text, symbol: notice.isError ? "exclamationmark.triangle.fill" : "arrow.clockwise",
                         color: notice.isError ? .red : .orange, isError: notice.isError)
                     .help(notice.detail ?? notice.text)
             }
+        }
+    }
+
+    @ViewBuilder private func budgetLine(_ enforcement: BudgetEnforcement) -> some View {
+        switch enforcement {
+        case .denies:
+            message("Budget deny works here", symbol: "checkmark.circle.fill", color: .green, isError: false)
+        case .reconnectToEnforce:
+            message("Update to enforce budget deny", symbol: "arrow.clockwise", color: .orange, isError: false)
+        case .notConnected:
+            message("Connect to enforce budget deny", symbol: "circle.dashed", color: .secondary, isError: false)
+        case .notifyOnly:
+            message("Budgets alert only here", symbol: "bell.fill", color: .secondary, isError: false)
+        }
+    }
+
+    private struct ServerLine {
+        enum Action { case add, update, remove, allow }
+
+        var text: String
+        var symbol: String
+        var color: Color
+        var isError = false
+        var command: String?
+        var action: Action?
+    }
+
+    // A button only where the row's own Connect or Update doesn't already do the same.
+    private func serverLine(_ hooks: ConnectionStatus?) -> ServerLine? {
+        let connections = model.connections
+        let connected = hooks == .connected || hooks == .outdated
+        let command = connections.mcpCommands[agent]
+        let failed = connections.mcpNotices[agent]?.isError == true
+        let notRegistered = ServerLine(text: "MCP server not registered", symbol: "circle.dashed", color: .secondary)
+        let removeCommand = command.map { _ in connections.connector.mcpRegistration.claudeRemoveCommand }
+        switch connections.mcpStatuses[agent] {
+        case nil, .notInstalled:
+            return nil
+        case .registered:
+            guard !connected else {
+                return ServerLine(text: "MCP server registered", symbol: "checkmark.circle.fill", color: .green)
+            }
+            return ServerLine(text: "MCP server still registered", symbol: "circle.dashed", color: .secondary,
+                              command: removeCommand, action: command == nil ? .remove : nil)
+        case .notRegistered:
+            guard connected else { return nil }
+            var line = notRegistered
+            line.command = command
+            if command == nil, hooks == .connected { line.action = .add }
+            return line
+        case .outdated:
+            // With no hooks left there is only the leftover to remove; Connect would bring both up to date.
+            let action: ServerLine.Action? = hooks == .connected ? .update : connected ? nil : .remove
+            return ServerLine(text: "MCP server is out of date", symbol: "arrow.clockwise", color: .orange,
+                              command: connected ? command : removeCommand, action: command == nil ? action : nil)
+        case .unknown:
+            guard connected else { return nil }
+            return ServerLine(text: "Hoply can't check the MCP server. To add it, run:", symbol: "questionmark.circle",
+                              color: .secondary, command: command)
+        case .foreign(let other):
+            guard connected else { return nil }
+            // A failed Connect already says this under the line.
+            guard !failed else { return notRegistered }
+            return ServerLine(text: "Another server is named hoply (\(other)). Rename or remove it to add Hoply's.",
+                              symbol: "exclamationmark.triangle.fill", color: .orange)
+        case .unreadable(let reason):
+            guard connected else { return nil }
+            let action: ServerLine.Action? = connections.mcpAsking.contains(agent) ? .allow : nil
+            var line = failed ? notRegistered
+                : ServerLine(text: "MCP server: \(reason)", symbol: "exclamationmark.triangle.fill", color: .red,
+                             isError: true)
+            line.action = action
+            return line
+        }
+    }
+
+    @ViewBuilder private func serverRow(_ line: ServerLine) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            message(line.text, symbol: line.symbol, color: line.color, isError: line.isError)
+            Spacer(minLength: 0)
+            if let action = line.action {
+                serverButton(action)
+            }
+        }
+        if let command = line.command {
+            commandRow(command)
+        }
+    }
+
+    private func serverButton(_ action: ServerLine.Action) -> some View {
+        let path = Format.path(model.connections.connector.mcpConfigPath(for: agent))
+        let (title, help) = switch action {
+        case .add: ("Add", "Register Hoply's MCP server in \(path)")
+        case .update: ("Update", "Point Hoply's MCP server in \(path) at port \(model.settings.port)")
+        case .remove: ("Remove", "Remove only Hoply's MCP server from \(path)")
+        case .allow: ("Allow Access…", "Asks macOS for the folder that holds \(path), then registers the MCP server")
+        }
+        return Button(title) {
+            if action == .remove { model.removeMCPServer(agent) } else { model.addMCPServer(agent) }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .disabled(model.connections.isBusy)
+        .help(help)
+    }
+
+    private func commandRow(_ command: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(command)
+                .font(.system(size: 10.5, design: .monospaced))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(copied == command ? "Copied" : "Copy") { copy(command) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Copy the command, then run it in a terminal")
+        }
+        .padding(.leading, 53)
+    }
+
+    private func copy(_ command: String) {
+        WorkspaceActions.copy(command)
+        copied = command
+        Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            if copied == command { copied = nil }
         }
     }
 
@@ -108,7 +259,7 @@ struct AgentConnectionRow: View {
                 Button(asks ? "Update…" : "Update") { model.connect(agent) }
                     .buttonStyle(.borderedProminent)
                     .disabled(connections.isBusy)
-                    .help("Rewrite Hoply's hooks for port \(model.settings.port); your own hooks and settings stay")
+                    .help("Rewrite Hoply's hooks and MCP server for port \(model.settings.port); your own settings stay")
             case .connected:
                 Button("Disconnect") { model.disconnect(agent) }
                     .buttonStyle(.bordered)
@@ -131,24 +282,26 @@ struct AgentConnectionRow: View {
     }
 
     private var askHelp: String {
-        "Asks macOS for access to \(Format.path(directory)), then adds Hoply's hooks to \(Format.path(path))"
+        "Asks macOS for access to \(Format.path(directory)), then adds Hoply's hooks to \(Format.path(path)) and its MCP server"
     }
 
     private var connectHelp: String {
         switch agent {
-        case .claudeCode: return "Add Hoply's hooks to \(Format.path(path)), backing it up first; your own hooks and settings stay"
-        case .copilotCLI: return "Write Hoply's hooks to \(Format.path(path))"
+        case .claudeCode:
+            return "Add Hoply's hooks to \(Format.path(path)), backing it up first, and register its MCP server; your own hooks and settings stay"
+        case .copilotCLI: return "Write Hoply's hooks to \(Format.path(path)) and add its MCP server"
         case .codexCLI:
-            return "Add Hoply's hooks to \(Format.path(path)), backing it up first; then trust them with /hooks in Codex"
-        case .antigravityCLI: return "Add Hoply's hooks to \(Format.path(path)), backing it up first; your own hooks stay"
+            return "Add Hoply's hooks to \(Format.path(path)) and its MCP server, backing files up first; then trust the hooks with /hooks in Codex"
+        case .antigravityCLI:
+            return "Add Hoply's hooks to \(Format.path(path)) and its MCP server, backing files up first; your own hooks stay"
         }
     }
 
     private var disconnectHelp: String {
         switch agent {
-        case .claudeCode: return "Remove only Hoply's hooks from \(Format.path(path)), backing it up first"
-        case .copilotCLI: return "Rename \(Format.path(path)) so Copilot CLI stops loading it"
-        case .codexCLI, .antigravityCLI: return "Remove only Hoply's hooks from \(Format.path(path)), backing it up first"
+        case .claudeCode: return "Remove only Hoply's hooks and MCP server, backing up \(Format.path(path)) first"
+        case .copilotCLI: return "Rename \(Format.path(path)) so Copilot CLI stops loading it, and remove Hoply's MCP server"
+        case .codexCLI, .antigravityCLI: return "Remove only Hoply's hooks and MCP server, backing files up first"
         }
     }
 

@@ -28,6 +28,7 @@ struct SpendingPage: View {
                     .fixedSize()
                 }
                 HistoryBanner()
+                BudgetsCard()
                 headlines(spending)
                 DashboardCard(title: "Daily spend",
                               subtitle: "\(history.spendingRange.label) · \(history.spendingSplit == .model ? "by model" : "by source")") {

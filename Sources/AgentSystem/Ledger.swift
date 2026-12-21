@@ -127,11 +127,7 @@ public struct Ledger: Sendable {
     }
 
     public func limitProjections(now: Date = Date()) async throws -> [LimitKind: LimitsProjection] {
-        let longest = try await reader.latestLimitSamples().keys.map(\.windowLength).max() ?? 0
-        let start = now.addingTimeInterval(-max(longest, LimitKind.sevenDay.windowLength) - 3600)
-        return LimitsProjection.projections(try await reader.limitSamples(in: DateInterval(start: start,
-                                                                                           end: .distantFuture)),
-                                            now: now)
+        try await reader.limitProjections(now: now)
     }
 
     public func latestLimitSamples() async throws -> [LimitKind: LimitSample] {

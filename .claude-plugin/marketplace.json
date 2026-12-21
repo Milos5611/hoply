@@ -1,0 +1,15 @@
+{
+  "name": "hoply-app",
+  "description": "Hoply for coding agents: sessions, spend, plan limits and budgets on this Mac.",
+  "owner": {
+    "name": "Hoply",
+    "url": "https://hoply.dev"
+  },
+  "plugins": [
+    {
+      "name": "hoply-tools",
+      "source": "./plugins/hoply-tools",
+      "description": "Hoply's read-only MCP server and a skill that says when to use it."
+    }
+  ]
+}

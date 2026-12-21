@@ -28,6 +28,7 @@ final class AppModel {
     private(set) var clock = HoplyClock.live
     var showingSettings = false
     let history = History()
+    let budgets: Budgets
     let modelServers: ModelServers
     let palette: Palette
     let hotKey: HotKey
@@ -94,6 +95,7 @@ final class AppModel {
     init(live: Bool = true) {
         isLive = live
         notifier = Notifier(enabled: live)
+        budgets = Budgets(history: history, live: live)
         modelServers = ModelServers(history: history, live: live)
         palette = Palette(live: live)
         hotKey = HotKey(live: live)
@@ -108,6 +110,7 @@ final class AppModel {
         iCloudLink = ICloudLink(live: live)
         guard live else {
             settings = AppSettings()
+            budgets.budgets = { [weak self] in self?.settings.budgets ?? [] }
             palette.model = self
             iCloudLink.model = self
             modelServers.settings = { [weak self] in self?.settings ?? AppSettings() }
@@ -121,6 +124,7 @@ final class AppModel {
         hotKey.onPress = { [weak self] in self?.togglePalette() }
         hotKey.update(enabled: settings.paletteEnabled, combo: settings.paletteHotKey)
         policy.preferences = NotificationPreferences(settings: settings)
+        policy.budgetAlertMarks = Budgets.loadMarks()
         history.setPlan(settings)
         notifier.onOpen = { [weak self] target in self?.open(target) }
         notifier.onDecision = { [weak self] id, decision in self?.decide(id, decision) }
@@ -170,12 +174,21 @@ final class AppModel {
         server.onReplyClosed = { [weak self] id in
             Task { @MainActor in self?.dropReplies([id]) }
         }
+        server.onToolCall = { [weak self] call, answer in
+            Task { @MainActor in
+                guard let self else { return answer(.notReady) }
+                self.answerToolCall(call, answer: answer)
+            }
+        }
         server.setHoldsApprovals(Self.holdsApprovals(settings))
         server.setHoldsReplies(settings.awayMode)
         followAwayMode()
         server.start(port: UInt16(clamping: settings.port))
         history.onLoaded = { [weak self] _ in self?.projectEdits.reload() }
         history.onOpened = { [weak self] in self?.iCloudLink.ledgerOpened() }
+        budgets.budgets = { [weak self] in self?.settings.budgets ?? [] }
+        budgets.onEvaluated = { [weak self] statuses, blocks, now in self?.budgetsEvaluated(statuses, blocks, now) }
+        history.onRefreshed = { [weak self] in self?.budgets.refresh() }
         history.setThisMacName(CloudLink.deviceName)
         history.onLiveModels = { [weak self] in self?.applyLiveModels() }
         history.onLiveTitles = { [weak self] in self?.applyLiveTitles() }
@@ -187,6 +200,7 @@ final class AppModel {
         ResumeLauncher.prune()
         modelServers.settings = { [weak self] in self?.settings ?? AppSettings() }
         connections.settings = { [weak self] in self?.settings ?? AppSettings() }
+        connections.onStatusesChanged = { [weak self] in self?.budgets.settingsChanged() }
         connections.refresh()
         followStorage()
         modelServers.onChecked = { [weak self] server, availability, now in
@@ -203,6 +217,12 @@ final class AppModel {
             while !Task.isCancelled {
                 self?.tick()
                 try? await Task.sleep(for: .seconds(5))
+            }
+        })
+        loops.append(Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                self?.budgets.refresh()
             }
         })
         modelServers.start()
@@ -404,6 +424,32 @@ final class AppModel {
         }
     }
 
+    func budgetEnforcement() -> [AgentSource: BudgetEnforcement] {
+        Dictionary(uniqueKeysWithValues: AgentSource.allCases.map { source in
+            let agent = ConnectableAgent.allCases.first { $0.source == source }
+            return (source, BudgetEnforcement.of(source, connection: agent.flatMap { connections.statuses[$0] }))
+        })
+    }
+
+    private func budgetsEvaluated(_ statuses: [BudgetStatus], _ blocks: BudgetBlocks, _ now: Date) {
+        server.setBudgetBlocks(blocks)
+        let marks = policy.budgetAlertMarks
+        perform(policy.budgetsUpdated(statuses, enforcement: budgetEnforcement(), now: now))
+        if policy.budgetAlertMarks != marks { Budgets.save(marks: policy.budgetAlertMarks) }
+    }
+
+    // MARK: - MCP tools
+
+    // Only the live model listens. It reads its own state, never `shown`: Sample Data's made-up sessions stay out.
+    private func answerToolCall(_ call: MCPToolCall, answer: @escaping @Sendable (MCPToolResult) -> Void) {
+        guard let ledger = history.ledger else {
+            return answer(history.status == .opening ? .ledgerOpening : .ledgerUnavailable)
+        }
+        let live = MCPLiveState(sessions: sessions, limits: limitSamples, budgets: settings.budgets,
+                                localModelPatterns: settings.localModelPatterns, enforcement: budgetEnforcement())
+        Task { answer(await ledger.reader.answer(call, live: live)) }
+    }
+
     // MARK: - Approvals
 
     func approvals(for key: SessionKey) -> [ApprovalRequest] {
@@ -503,6 +549,8 @@ final class AppModel {
             openDashboard()
         case .limits:
             openDashboard(.limits)
+        case .spending:
+            openDashboard(.spending)
         case .localModel:
             openDashboard(.localModel)
         case .update:
@@ -652,6 +700,9 @@ final class AppModel {
             perform(policy.modelServersChanged(updated.modelServers))
             modelServers.settingsChanged(from: old, to: updated)
         }
+        if updated.budgets != old.budgets {
+            budgets.settingsChanged()
+        }
         if updated.claudeLimitsEnabled && !old.claudeLimitsEnabled {
             Task { await refreshClaudeLimits() }
         }
@@ -770,6 +821,7 @@ extension AppModel {
         model.policy.preferences = NotificationPreferences(settings: model.settings)
         model.ingest(PreviewData.events(now: now))
         model.settings = PreviewData.settings
+        model.budgets.show(PreviewData.budgetStatuses(now: now))
         model.activity = PreviewData.activity(now: now)
         model.modelServers.show(PreviewData.modelServerStates(now: now))
         model.claudeLimits = PreviewData.claudeLimits(now: now)
@@ -781,6 +833,7 @@ extension AppModel {
         model.hotKey.show(status: .registered(PreviewData.settings.paletteHotKey))
         model.projectEdits.show(PreviewData.projectEdits(now: now))
         model.connections.show(statuses: PreviewData.connectionStatuses, notices: PreviewData.connectionNotices)
+        model.connections.show(mcp: PreviewData.mcpStatuses)
         model.storage.show(PreviewData.storage(now: now))
         #if Sparkle
         model.updates.showPreview(enabled: true)

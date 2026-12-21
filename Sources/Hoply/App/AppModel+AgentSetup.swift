@@ -19,6 +19,14 @@ extension AppModel {
         setUp([agent], connecting: false, askingForHome: false)
     }
 
+    func addMCPServer(_ agent: ConnectableAgent) {
+        setUp([agent], connecting: true, askingForHome: false, mcpOnly: true)
+    }
+
+    func removeMCPServer(_ agent: ConnectableAgent) {
+        setUp([agent], connecting: false, askingForHome: false, mcpOnly: true)
+    }
+
     func grantFolderAccess(_ folder: AgentFolder) {
         guard isLive, connections.begin([]) else { return }
         Task {
@@ -57,11 +65,12 @@ extension AppModel {
     }
 
     private func setUp(_ agents: [ConnectableAgent], connecting: Bool, askingForHome: Bool,
-                       showingResult: Bool = false) {
+                       showingResult: Bool = false, mcpOnly: Bool = false) {
         guard isLive, !agents.isEmpty, connections.begin(agents) else { return }
         Task {
             let returnTo = showingSettings
-            let (asked, cancelled) = await run(agents, connecting: connecting, askingForHome: askingForHome)
+            let (asked, cancelled) = await run(agents, connecting: connecting, askingForHome: askingForHome,
+                                               mcpOnly: mcpOnly)
             await connections.reload()
             connections.end()
             let showsResult = showingResult && !cancelled
@@ -73,8 +82,8 @@ extension AppModel {
         }
     }
 
-    private func run(_ agents: [ConnectableAgent], connecting: Bool,
-                     askingForHome: Bool) async -> (asked: Bool, cancelled: Bool) {
+    private func run(_ agents: [ConnectableAgent], connecting: Bool, askingForHome: Bool,
+                     mcpOnly: Bool) async -> (asked: Bool, cancelled: Bool) {
         var asked = false
         var leftAsking: Set<ConnectableAgent> = []
         if askingForHome {
@@ -89,20 +98,25 @@ extension AppModel {
             }
         }
         for agent in agents where !leftAsking.contains(agent) {
-            var result: Result<ConnectOutcome, AgentConnectorError>?
-            result = await connections.attempt(agent, connecting: connecting)
-            // The answer may uncover the next problem: a settings file that links outside the folder just allowed.
-            for _ in 0..<2 {
-                guard case .failure(let error)? = result, let request = request(for: error, agent: agent) else { break }
-                if askingForHome, case .needsFolderAccess = error.kind { break }
+            var attempt = await connections.attempt(agent, connecting: connecting, mcpOnly: mcpOnly)
+            var cancelled = false
+            // The answer may uncover the next problem: a settings file that links outside the folder just allowed,
+            // for the hooks or for the MCP server.
+            for _ in 0..<3 {
+                let requests = attempt.errors.compactMap { error -> FolderRequest? in
+                    if askingForHome, case .needsFolderAccess = error.kind { return nil }
+                    return request(for: error, agent: agent)
+                }
+                guard let request = requests.first else { break }
                 asked = true
                 guard await allow(request, for: agent) else {
-                    result = nil
+                    cancelled = true
                     break
                 }
-                result = await connections.attempt(agent, connecting: connecting)
+                attempt = attempt.retried(await connections.attempt(agent, connecting: connecting, mcpOnly: mcpOnly))
             }
-            if let result { connections.finish(agent, result, connecting: connecting) }
+            // A cancelled panel stays quiet, unless one half was already done and the other's failure must show.
+            if !cancelled || attempt.changed { connections.finish(agent, attempt, connecting: connecting) }
         }
         return (asked, false)
     }

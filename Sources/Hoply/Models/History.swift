@@ -152,6 +152,7 @@ final class History {
     @ObservationIgnored private var isQuitting = false
     @ObservationIgnored var onLoaded: ((DashboardPage) -> Void)?
     @ObservationIgnored var onOpened: (() -> Void)?
+    @ObservationIgnored var onRefreshed: (() -> Void)?
     @ObservationIgnored private(set) var liveModels: [SessionKey: String] = [:]
     @ObservationIgnored var onLiveModels: (() -> Void)?
     @ObservationIgnored private(set) var liveTitles: [SessionKey: String] = [:]
@@ -351,6 +352,10 @@ final class History {
             signal.yield()
         }
         for await _ in finished { break }
+    }
+
+    func noteBudgetsFailed(_ error: Error) {
+        note = "Reading budgets failed: \(Self.describe(error))"
     }
 
     func ledgerEdited() {
@@ -722,6 +727,7 @@ final class History {
         } catch {
             note = "Reading history failed: \(Self.describe(error))"
         }
+        onRefreshed?()
         if isDashboardVisible {
             await load(page)
             await refreshInsights()

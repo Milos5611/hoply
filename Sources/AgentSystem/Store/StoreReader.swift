@@ -538,6 +538,13 @@ public actor StoreReader {
         try Self.latestLimitSamples(db)
     }
 
+    public func limitProjections(now: Date = Date()) throws -> [LimitKind: LimitsProjection] {
+        let longest = try latestLimitSamples().keys.map(\.windowLength).max() ?? 0
+        let start = now.addingTimeInterval(-max(longest, LimitKind.sevenDay.windowLength) - 3600)
+        return LimitsProjection.projections(try limitSamples(in: DateInterval(start: start, end: .distantFuture)),
+                                            now: now)
+    }
+
     static func latestLimitSamples(_ db: SQLiteConnection) throws -> [LimitKind: LimitSample] {
         let rows = try db.query("SELECT kind, MAX(ts), utilization, resets_at, plan FROM limit_samples GROUP BY kind") {
             Self.limitSample($0)

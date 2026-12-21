@@ -12,6 +12,7 @@ public struct HTTPResponse: Sendable, Equatable {
     public var reason: String
     public var contentType: String?
     public var body: Data
+    public var headers: [String: String] = [:]
 
     public static func json(_ text: String = "{}") -> HTTPResponse {
         HTTPResponse(status: 200, reason: "OK", contentType: "application/json", body: Data(text.utf8))
@@ -36,6 +37,7 @@ public struct HTTPResponse: Sendable, Equatable {
     public func serialized() -> Data {
         var head = "HTTP/1.1 \(status) \(reason)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n"
         if let contentType { head += "Content-Type: \(contentType)\r\n" }
+        for (name, value) in headers.sorted(by: { $0.key < $1.key }) { head += "\(name): \(value)\r\n" }
         head += "\r\n"
         var data = Data(head.utf8)
         data.append(body)

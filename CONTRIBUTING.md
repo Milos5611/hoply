@@ -222,6 +222,25 @@ A request travels like this: `HubServer` (loopback only, one request per connect
 a raw payload. Once a session has sent a hook, hooks own its state and telemetry only adds usage, because OTLP arrives
 in delayed batches.
 
+The pre-tool hooks (Claude Code `PreToolUse`, Copilot CLI `preToolUse`, Antigravity CLI `PreToolUse`) print what the
+hub answers: `{}` (no decision, the agent's own permission flow decides) or, while a budget set to deny is reached, a
+deny in that agent's shape (`BudgetGate`). Never allow or ask. Their commands must always exit 0 (Copilot denies the
+tool on a non-zero exit) and let the tool run when Hoply is down or slow (`curl -sf -m 2`); every other observe hook
+sends its output to `/dev/null`.
+
+Before any routing, `HubAccess` refuses what a web page in the user's browser could send: a request with an `Origin`
+header gets 403, and a `Host` other than 127.0.0.1, localhost or [::1] gets 421 (hooks and OTLP also take
+`host.docker.internal`, any port and no `Host`, for agents in containers and behind tunnels).
+
+Agents can ask Hoply through its MCP server at `POST /mcp`, with four read-only tools: `sessions`, `spend`, `limits`
+and `budget`. `MCPServer` is pure and serves two protocol eras on the one endpoint: 2026-07-28 (stateless) and
+`initialize` with 2025-06-18 or 2025-11-25. A tool call waits up to 10 seconds on its connection while
+`HubServer.onToolCall` gets the answer from the app and the ledger (`StoreReader.answer`, `MCPOutput`). Tools never
+return replies, tool output or file contents, and an unpriced amount is null, never 0. A stored session title can be
+the first prompt (Copilot's often is), so `MCPSessionFacts.title(of:)` lets out only the kinds an agent's model wrote:
+Claude Code's `ai-title` and Antigravity CLI's title. Such a title is a summary and can still repeat a prompt of a few
+words. What an agent can fix itself (a bad date, an unknown project) is a tool result with `isError`, not a protocol error.
+
 The usage ledger is a SQLite file in `~/Library/Application Support/Hoply/`. Each agent has exactly one source of
 truth (Claude Code: transcripts; Codex CLI: its session files; Copilot CLI: its `session-store.db` or, per session,
 its `session-state/<id>/events.jsonl`, whichever recorded the session first; Copilot in JetBrains and Qwen Code: the
@@ -235,7 +254,8 @@ Hoply's file is the long-term history. Unknown models are stored unpriced, never
 Sources/AgentKit/          platform-neutral core
   HubServer.swift          Network.framework listener, loopback only
   HTTP.swift               HTTP/1.1 parser (Content-Length and chunked)
-  HubRouter.swift          routes /v1/{logs,traces,metrics} and /hooks/<source>[/<event>]
+  HubRouter.swift          routes /v1/{logs,traces,metrics}, /hooks/<source>[/<event>] and /mcp
+  HubAccess.swift          who may ask: refuses web pages (Origin) and foreign Host names
   OTLPDecoder.swift        OTLP JSON + protobuf (hand-rolled wire reader, no dependencies)
   HookMapper.swift         Claude Code / Codex CLI / Copilot CLI hook payloads → events
   TelemetryMapper.swift    Claude, Codex, Qwen, Copilot (GenAI conventions) telemetry → events
@@ -244,7 +264,10 @@ Sources/AgentKit/          platform-neutral core
   PrometheusParser.swift   Prometheus text parser (snapshots and rates live in ModelServers/)
   ClaudeLimits.swift       plan limits decoding + Keychain/HTTP client
   Approvals/               Approve from Hoply and Away mode (held permission requests and turn ends)
-  Connect/                 agent hook config: event lists, commands, transforms, the Claude Code plugin
+  Budgets/                 daily and monthly caps, their evaluation, and the pre-tool deny (per-agent shapes, project matching)
+  Connect/                 agent hook and MCP config: event lists, commands, transforms (Codex config.toml as a text
+                           edit), the Claude Code plugin
+  MCP/                     the read-only MCP server: protocol, tools and arguments, app data → tool output
   Edition/                 hoply.dev vs Mac App Store edition, agent folders and folder grant rules
   Settings/                AppSettings with lenient per-key decoding
   Usage/                   usage records, Claude transcript, Codex rollout and Copilot events parsers, Copilot and OTel usage mappers
@@ -270,6 +293,7 @@ Sources/Hoply/             SwiftUI menu bar app
   App/                     entry point, AppModel, status item, Dashboard window, --snapshot
   Models/                  History (the app's view of the ledger), model servers, palette, updates, agent connections
   Panel/ Dashboard/ Palette/ Components/ Services/
+plugins/hoply-tools/       public Claude Code plugin: the MCP entry and the hoply skill (marketplace in .claude-plugin/)
 Tests/AgentKitTests/       pure tests against fixtures
 Tests/AgentSystemTests/    adapter tests (in-memory SQLite, temp directories)
 scripts/                   install.sh, build-app.sh, profile-entitlements.sh, package.sh, cask.sh, simulate.sh,
@@ -294,6 +318,8 @@ README in the same pull request.
   0.4.28 (`vllm_*`, `tensorfold_*`, `ollama_*`, `llamacpp_*`, `lmstudio_*`), including what each server answers on
   the routes it doesn't serve; SGLang and TGI are still `synthetic_`. A capture of either, or of a newer version of
   the others, is welcome.
+- `mcp_requests.json` holds the MCP requests Claude Code, Copilot CLI, Codex CLI and Antigravity CLI really send; the
+  server must keep accepting them as they are.
 - `AgentSystemTests` use temp directories (`TempDirectory`) and in-memory SQLite. Apart from the opt-in
   `HOPLY_REAL_*` tests, which only read, they never touch your real `~/.claude`, `~/.codex` or `~/.copilot`, and
   they only signal child processes they start themselves. The test runner has no iCloud entitlement, so the iCloud

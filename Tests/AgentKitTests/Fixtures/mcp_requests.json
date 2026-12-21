@@ -1,0 +1,484 @@
+{
+ "claude": [
+  {
+   "method": "POST",
+   "path": "/mcp",
+   "headers": {
+    "Accept": "application/json, text/event-stream",
+    "Accept-Encoding": "identity",
+    "Content-Type": "application/json",
+    "User-Agent": "claude-code/2.1.354 (sdk-cli)",
+    "mcp-method": "server/discover",
+    "mcp-protocol-version": "2026-07-28",
+    "Connection": "keep-alive",
+    "Host": "127.0.0.1:47321"
+   },
+   "body": {
+    "jsonrpc": "2.0",
+    "id": "server-discover-probe-1",
+    "method": "server/discover",
+    "params": {
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": {
+       "name": "claude-code",
+       "title": "Claude Code",
+       "version": "2.1.354",
+       "description": "Anthropic's agentic coding tool",
+       "websiteUrl": "https://claude.com/claude-code"
+      },
+      "io.modelcontextprotocol/clientCapabilities": {
+       "roots": {
+        "listChanged": true
+       },
+       "elicitation": {
+        "form": {},
+        "url": {}
+       },
+       "extensions": {
+        "io.modelcontextprotocol/tasks": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/mcp",
+   "headers": {
+    "Accept": "application/json, text/event-stream",
+    "Accept-Encoding": "identity",
+    "Content-Type": "application/json",
+    "User-Agent": "claude-code/2.1.354 (sdk-cli)",
+    "mcp-method": "tools/list",
+    "mcp-protocol-version": "2026-07-28",
+    "Connection": "keep-alive",
+    "Host": "127.0.0.1:47321"
+   },
+   "body": {
+    "method": "tools/list",
+    "params": {
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": {
+       "name": "claude-code",
+       "title": "Claude Code",
+       "version": "2.1.354",
+       "description": "Anthropic's agentic coding tool",
+       "websiteUrl": "https://claude.com/claude-code"
+      },
+      "io.modelcontextprotocol/clientCapabilities": {
+       "roots": {
+        "listChanged": true
+       },
+       "elicitation": {
+        "form": {},
+        "url": {}
+       },
+       "extensions": {
+        "io.modelcontextprotocol/tasks": {}
+       }
+      },
+      "com.anthropic/tool-search": {}
+     }
+    },
+    "jsonrpc": "2.0",
+    "id": 0
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/mcp",
+   "headers": {
+    "Accept": "application/json, text/event-stream",
+    "Accept-Encoding": "identity",
+    "Content-Type": "application/json",
+    "User-Agent": "claude-code/2.1.354 (sdk-cli)",
+    "mcp-method": "tools/call",
+    "mcp-name": "probe_ping",
+    "mcp-protocol-version": "2026-07-28",
+    "Connection": "keep-alive",
+    "Host": "127.0.0.1:47321"
+   },
+   "body": {
+    "method": "tools/call",
+    "params": {
+     "name": "probe_ping",
+     "arguments": {},
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": {
+       "name": "claude-code",
+       "title": "Claude Code",
+       "version": "2.1.354",
+       "description": "Anthropic's agentic coding tool",
+       "websiteUrl": "https://claude.com/claude-code"
+      },
+      "io.modelcontextprotocol/clientCapabilities": {
+       "roots": {
+        "listChanged": true
+       },
+       "elicitation": {
+        "form": {},
+        "url": {}
+       }
+      },
+      "claudecode/toolUseId": "toolu_000000000000000000000001",
+      "progressToken": 1
+     }
+    },
+    "jsonrpc": "2.0",
+    "id": 1
+   }
+  }
+ ],
+ "copilot": [
+  {
+   "method": "POST",
+   "path": "/mcp",
+   "headers": {
+    "accept": "text/event-stream, application/json",
+    "user-agent": "copilot-cli/1.0.112",
+    "mcp-method": "server/discover",
+    "mcp-protocol-version": "2026-07-28",
+    "content-type": "application/json",
+    "accept-encoding": "zstd,gzip,deflate,br",
+    "host": "127.0.0.1:47322"
+   },
+   "body": {
+    "jsonrpc": "2.0",
+    "id": 0,
+    "method": "server/discover",
+    "params": {
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": {
+       "name": "copilot-cli",
+       "version": "1.0.112"
+      },
+      "io.modelcontextprotocol/clientCapabilities": {
+       "sampling": {},
+       "elicitation": {
+        "form": {},
+        "url": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/mcp",
+   "headers": {
+    "accept": "text/event-stream, application/json",
+    "mcp-method": "tools/list",
+    "user-agent": "copilot-cli/1.0.112",
+    "mcp-protocol-version": "2026-07-28",
+    "content-type": "application/json",
+    "accept-encoding": "zstd,gzip,deflate,br",
+    "host": "127.0.0.1:47322"
+   },
+   "body": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "tools/list",
+    "params": {
+     "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": {
+       "name": "copilot-cli",
+       "version": "1.0.112"
+      },
+      "io.modelcontextprotocol/clientCapabilities": {
+       "sampling": {},
+       "elicitation": {
+        "form": {},
+        "url": {}
+       }
+      },
+      "progressToken": 0
+     }
+    }
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/mcp",
+   "headers": {
+    "accept": "text/event-stream, application/json",
+    "mcp-name": "probe_ping",
+    "mcp-method": "tools/call",
+    "user-agent": "copilot-cli/1.0.112",
+    "mcp-protocol-version": "2026-07-28",
+    "content-type": "application/json",
+    "accept-encoding": "zstd,gzip,deflate,br",
+    "host": "127.0.0.1:47322"
+   },
+   "body": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "tools/call",
+    "params": {
+     "_meta": {
+      "com.github.copilot/toolCallId": "call_000000000000000000000001",
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": {
+       "name": "copilot-cli",
+       "version": "1.0.112"
+      },
+      "io.modelcontextprotocol/clientCapabilities": {
+       "sampling": {},
+       "elicitation": {
+        "form": {},
+        "url": {}
+       }
+      },
+      "progressToken": 1
+     },
+     "arguments": {},
+     "name": "probe_ping"
+    }
+   }
+  }
+ ],
+ "codex": [
+  {
+   "method": "POST",
+   "path": "/mcp",
+   "headers": {
+    "user-agent": "codex-mcp-client/0.167.1",
+    "accept": "text/event-stream, application/json",
+    "content-type": "application/json",
+    "host": "127.0.0.1:47323"
+   },
+   "body": {
+    "jsonrpc": "2.0",
+    "id": 0,
+    "method": "initialize",
+    "params": {
+     "protocolVersion": "2025-06-18",
+     "capabilities": {
+      "elicitation": {
+       "form": {},
+       "url": {}
+      }
+     },
+     "clientInfo": {
+      "name": "codex-mcp-client",
+      "title": "Codex",
+      "version": "0.167.1"
+     }
+    }
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/mcp",
+   "headers": {
+    "user-agent": "codex-mcp-client/0.167.1",
+    "mcp-protocol-version": "2025-06-18",
+    "accept": "text/event-stream, application/json",
+    "content-type": "application/json",
+    "host": "127.0.0.1:47323"
+   },
+   "body": {
+    "jsonrpc": "2.0",
+    "method": "notifications/initialized"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/mcp",
+   "headers": {
+    "user-agent": "codex-mcp-client/0.167.1",
+    "mcp-protocol-version": "2025-06-18",
+    "accept": "text/event-stream, application/json",
+    "content-type": "application/json",
+    "host": "127.0.0.1:47323"
+   },
+   "body": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "tools/list",
+    "params": {
+     "_meta": {
+      "progressToken": 0
+     }
+    }
+   }
+  }
+ ],
+ "antigravity": [
+  {
+   "method": "POST",
+   "path": "/mcp",
+   "headers": {
+    "Host": "127.0.0.1:47319",
+    "User-Agent": "antigravity-client/1.6.1",
+    "Accept": "application/json, text/event-stream",
+    "Content-Type": "application/json",
+    "Mcp-Method": "server/discover",
+    "Mcp-Protocol-Version": "2026-07-28",
+    "Accept-Encoding": "gzip"
+   },
+   "body": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "server/discover",
+    "params": {
+     "_meta": {
+      "io.modelcontextprotocol/clientCapabilities": {
+       "elicitation": {
+        "form": {},
+        "url": {}
+       },
+       "roots": {
+        "listChanged": true
+       }
+      },
+      "io.modelcontextprotocol/clientInfo": {
+       "name": "antigravity-client",
+       "version": "v1.0.0"
+      },
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+     }
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/.well-known/oauth-protected-resource/mcp",
+   "headers": {
+    "Host": "127.0.0.1:47319",
+    "User-Agent": "antigravity-client/1.6.1",
+    "Accept-Encoding": "gzip"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/.well-known/oauth-protected-resource",
+   "headers": {
+    "Host": "127.0.0.1:47319",
+    "User-Agent": "antigravity-client/1.6.1",
+    "Accept-Encoding": "gzip"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/mcp",
+   "headers": {
+    "Host": "127.0.0.1:47319",
+    "User-Agent": "antigravity-client/1.6.1",
+    "Accept": "application/json, text/event-stream",
+    "Content-Type": "application/json",
+    "Mcp-Method": "tools/list",
+    "Mcp-Protocol-Version": "2026-07-28",
+    "Accept-Encoding": "gzip"
+   },
+   "body": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "tools/list",
+    "params": {
+     "_meta": {
+      "io.modelcontextprotocol/clientCapabilities": {
+       "elicitation": {
+        "form": {},
+        "url": {}
+       },
+       "roots": {
+        "listChanged": true
+       }
+      },
+      "io.modelcontextprotocol/clientInfo": {
+       "name": "antigravity-client",
+       "version": "v1.0.0"
+      },
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+     }
+    }
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/mcp",
+   "headers": {
+    "Host": "127.0.0.1:47319",
+    "User-Agent": "antigravity-client/1.6.1",
+    "Accept": "application/json, text/event-stream",
+    "Content-Type": "application/json",
+    "Mcp-Method": "notifications/roots/list_changed",
+    "Mcp-Protocol-Version": "2026-07-28",
+    "Accept-Encoding": "gzip"
+   },
+   "body": {
+    "jsonrpc": "2.0",
+    "method": "notifications/roots/list_changed",
+    "params": {}
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/mcp",
+   "headers": {
+    "Host": "127.0.0.1:47319",
+    "User-Agent": "antigravity-client/1.6.1",
+    "Accept": "application/json, text/event-stream",
+    "Content-Type": "application/json",
+    "Mcp-Method": "notifications/roots/list_changed",
+    "Mcp-Protocol-Version": "2026-07-28",
+    "Accept-Encoding": "gzip"
+   },
+   "body": {
+    "jsonrpc": "2.0",
+    "method": "notifications/roots/list_changed",
+    "params": {}
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/mcp",
+   "headers": {
+    "Host": "127.0.0.1:47319",
+    "User-Agent": "antigravity-client/1.6.1",
+    "Accept": "application/json, text/event-stream",
+    "Content-Type": "application/json",
+    "Mcp-Method": "tools/call",
+    "Mcp-Name": "probe_ping",
+    "Mcp-Protocol-Version": "2026-07-28",
+    "Accept-Encoding": "gzip"
+   },
+   "body": {
+    "jsonrpc": "2.0",
+    "id": 3,
+    "method": "tools/call",
+    "params": {
+     "_meta": {
+      "antigravity.google/artifacts_dir": "/Users/x/.gemini/antigravity-cli/brain/0f6b2c1e-7a3d-4c55-9e21-5b8d3f0a9c47",
+      "antigravity.google/conversation_id": "0f6b2c1e-7a3d-4c55-9e21-5b8d3f0a9c47",
+      "antigravity.google/root_conversation_id": "0f6b2c1e-7a3d-4c55-9e21-5b8d3f0a9c47",
+      "io.modelcontextprotocol/clientCapabilities": {
+       "elicitation": {
+        "form": {},
+        "url": {}
+       },
+       "roots": {
+        "listChanged": true
+       }
+      },
+      "io.modelcontextprotocol/clientInfo": {
+       "name": "antigravity-client",
+       "version": "v1.0.0"
+      },
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "progressToken": "00000000-0000-4000-8000-000000000001:4"
+     },
+     "name": "probe_ping",
+     "arguments": {}
+    }
+   }
+  }
+ ]
+}

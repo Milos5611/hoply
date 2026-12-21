@@ -44,7 +44,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 2 -o /dev/null -H 'Expect:' -H 'Content-Type: application/json' -H \"X-Hoply-Pid: $PPID\" --data-binary @- http://127.0.0.1:4318/hooks/claude-code || true # hoply",
+            "command": "curl -sf -m 2 -H 'Expect:' -H 'Content-Type: application/json' -H \"X-Hoply-Pid: $PPID\" --data-binary @- http://127.0.0.1:4318/hooks/claude-code || true # hoply",
             "timeout": 5
           }
         ]

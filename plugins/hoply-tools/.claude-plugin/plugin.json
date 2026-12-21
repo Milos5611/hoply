@@ -1,0 +1,12 @@
+{
+  "name": "hoply-tools",
+  "version": "1.0.0",
+  "description": "Ask Hoply what your coding agents cost, who else is working in a repository and how much of your plan or budget is left. Needs the Hoply app on this Mac.",
+  "author": {
+    "name": "Hoply",
+    "url": "https://hoply.dev"
+  },
+  "homepage": "https://hoply.dev",
+  "repository": "https://github.com/Milos5611/hoply",
+  "license": "MIT"
+}

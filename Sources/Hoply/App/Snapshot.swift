@@ -27,18 +27,23 @@ enum Snapshot {
                 model.showingSettings = true
                 try render(PanelView(), model: model, appearance: looks, surface: popover,
                            to: directory.appendingPathComponent("panel-settings-\(name).png"))
-                try render(VStack(spacing: 0) { PanelHeader(); SettingsView() }.frame(width: 448, height: 2_700),
+                try render(VStack(spacing: 0) { PanelHeader(); SettingsView() }.frame(width: 448, height: 3_400),
                            model: model, appearance: looks, surface: popover,
                            to: directory.appendingPathComponent("panel-settings-full-\(name).png"))
-                for (state, statuses, notices) in [("update", PreviewData.connectionsToUpdate, [:]),
-                                                   ("unreadable", PreviewData.connectionsUnreadable,
-                                                    PreviewData.connectionFailure)] {
+                for (state, statuses, notices, mcp, mcpNotices) in [
+                    ("update", PreviewData.connectionsToUpdate, [:], PreviewData.mcpToUpdate,
+                     PreviewData.mcpToUpdateNotices),
+                    ("unreadable", PreviewData.connectionsUnreadable, PreviewData.connectionFailure,
+                     PreviewData.mcpUnreadable, [:]),
+                ] {
                     model.connections.show(statuses: statuses, notices: notices)
+                    model.connections.show(mcp: mcp, notices: mcpNotices)
                     try render(AgentSettings().controlSize(.small).font(.system(size: 12.5)).padding(12).frame(width: 448),
                                model: model, appearance: looks, surface: popover,
                                to: directory.appendingPathComponent("panel-settings-agents-\(state)-\(name).png"))
                 }
                 model.connections.show(statuses: PreviewData.connectionStatuses, notices: PreviewData.connectionNotices)
+                model.connections.show(mcp: PreviewData.mcpStatuses)
                 model.history.show(PreviewData.history(now: now))
                 model.showingSettings = false
                 #if Sparkle
@@ -69,6 +74,15 @@ enum Snapshot {
                 try render(PricingSettings().font(.system(size: 12.5)).padding(12).frame(width: 448),
                            model: model, appearance: looks, surface: popover,
                            to: directory.appendingPathComponent("panel-settings-pricing-\(name).png"))
+                try render(BudgetSettings(editing: "budget-hoply").controlSize(.small).font(.system(size: 12.5))
+                               .padding(12).frame(width: 448),
+                           model: model, appearance: looks, surface: popover,
+                           to: directory.appendingPathComponent("panel-settings-budgets-\(name).png"))
+                try render(BudgetSettings(draft: Budget(scope: .agent(.claudeCode), period: .monthly, capUSD: 200,
+                                                        action: .deny))
+                               .controlSize(.small).font(.system(size: 12.5)).padding(12).frame(width: 448),
+                           model: model, appearance: looks, surface: popover,
+                           to: directory.appendingPathComponent("panel-settings-budgets-add-\(name).png"))
                 var typo = PreviewData.settings
                 typo.referenceModel = "claude-sonet-5"
                 var noReference = PreviewData.history(now: now)
@@ -143,7 +157,7 @@ enum Snapshot {
                     let height: CGFloat = switch page {
                     case .projects: 980
                     case .sessions: 900
-                    case .spending: 1_420
+                    case .spending: 1_760
                     case .limits: 1_520
                     case .localModel: 1_560
                     case .storage: 1_280
@@ -158,7 +172,7 @@ enum Snapshot {
                     let height: CGFloat = switch page {
                     case .projects: 1_120
                     case .sessions: 900
-                    case .spending: 1_420
+                    case .spending: 1_760
                     default: 760
                     }
                     try render(DashboardView(plainSidebar: true).frame(width: 1180, height: height),
@@ -369,15 +383,17 @@ enum Snapshot {
                        .padding(12).frame(width: 448),
                    model: model, appearance: looks, surface: popover, to: file("settings-folders"))
         model.connections.show(statuses: PreviewData.storeSetupStatuses, notices: PreviewData.storeSetupNotices)
+        model.connections.show(mcp: [:])
         model.connections.show(access: PreviewData.storeSetupAccess, problems: PreviewData.storeSetupProblems)
         try render(AgentSettings().environment(\.edition, store).controlSize(.small).font(.system(size: 12.5))
                        .padding(12).frame(width: 448),
                    model: model, appearance: looks, surface: popover, to: file("settings-agents"))
         try render(VStack(spacing: 0) { PanelHeader(); SettingsView() }.environment(\.edition, store)
-                       .frame(width: 448, height: 3_000),
+                       .frame(width: 448, height: 3_850),
                    model: model, appearance: looks, surface: popover, to: file("panel-settings-full"))
         model.connections.show(statuses: PreviewData.storeConnectedStatuses, notices: PreviewData.storeConnectedNotices)
         model.connections.show(access: PreviewData.storeConnectedAccess, claudeHooksTwice: true)
+        model.connections.show(mcp: PreviewData.storeMCPStatuses, commands: PreviewData.storeMCPCommands)
         try render(AgentSettings().environment(\.edition, store).controlSize(.small).font(.system(size: 12.5))
                        .padding(12).frame(width: 448),
                    model: model, appearance: looks, surface: popover, to: file("settings-agents-connected"))

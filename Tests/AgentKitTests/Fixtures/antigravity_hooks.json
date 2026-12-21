@@ -42,6 +42,29 @@
       "/Users/x/project"
     ]
   },
+  "PreToolUse": {
+    "artifactDirectoryPath": "/Users/x/.gemini/antigravity-cli/brain/0f6b2c1e-7a3d-4c55-9e21-5b8d3f0a9c47",
+    "conversationId": "0f6b2c1e-7a3d-4c55-9e21-5b8d3f0a9c47",
+    "cwd": "/Users/x/project",
+    "hookEventName": "PreToolUse",
+    "lastUserInput": "x",
+    "modelName": "gemini-helium-low",
+    "rootConversationId": "0f6b2c1e-7a3d-4c55-9e21-5b8d3f0a9c47",
+    "stepIdx": 2,
+    "toolCall": {
+      "args": {
+        "CommandLine": "x",
+        "WaitMsBeforeAsync": 5000,
+        "toolSummary": "x"
+      },
+      "id": "call_1",
+      "name": "run_command"
+    },
+    "transcriptPath": "/Users/x/.gemini/antigravity-cli/brain/0f6b2c1e-7a3d-4c55-9e21-5b8d3f0a9c47/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/Users/x/project"
+    ]
+  },
   "PostToolUse": {
     "artifactDirectoryPath": "/Users/x/.gemini/antigravity-cli/brain/0f6b2c1e-7a3d-4c55-9e21-5b8d3f0a9c47",
     "conversationId": "0f6b2c1e-7a3d-4c55-9e21-5b8d3f0a9c47",

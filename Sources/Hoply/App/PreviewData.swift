@@ -13,7 +13,32 @@ enum PreviewData {
         settings.priceAliases = ["claude-sonnet-4-5": "claude-sonnet-5", "claude-mythos-5-2": "claude-mythos-5-1"]
         settings.customPrices = ["acme-coder-2": CustomModelPrice(input: 0.8, output: 2.4),
                                  "claude-haiku-4-5": CustomModelPrice(input: 1.1, output: 5.5)]
+        settings.budgets = budgets
         return settings
+    }
+
+    static let budgets = [
+        Budget(id: "budget-corestory", scope: .project(1), period: .daily, capUSD: 25),
+        Budget(id: "budget-hoply", scope: .project(3), period: .daily, capUSD: 10, action: .deny),
+        Budget(id: "budget-claude", scope: .agent(.claudeCode), period: .monthly, capUSD: 500),
+        Budget(id: "budget-codex", scope: .agent(.codexCLI), period: .daily, capUSD: 15, warnShare: 0.9),
+    ]
+
+    static func budgetStatuses(now: Date) -> [BudgetStatus] {
+        let calendar = Calendar.current
+        func row(_ project: Int64?, _ source: AgentSource, day: Double, month: Double,
+                 unpriced: Bool = false) -> BudgetLedger.Row {
+            BudgetLedger.Row(projectID: project, source: source, day: BudgetSpend(usd: day),
+                             month: BudgetSpend(usd: month, hasUnpriced: unpriced))
+        }
+        let ledger = BudgetLedger(
+            day: Budget.Period.daily.interval(containing: now, calendar: calendar),
+            month: Budget.Period.monthly.interval(containing: now, calendar: calendar),
+            rows: [row(1, .claudeCode, day: 21.40, month: 262.10), row(3, .claudeCode, day: 10.40, month: 118.30),
+                   row(nil, .claudeCode, day: 0.90, month: 31.20, unpriced: true),
+                   row(2, .codexCLI, day: 6.20, month: 70)])
+        let names = Dictionary(uniqueKeysWithValues: projectRefs.map { ($0.id, $0.title) })
+        return BudgetStatus.evaluate(budgets, ledger: ledger, projectNames: names, now: now, calendar: calendar)
     }
 
     static let approvalSession = SessionKey(source: .claudeCode, id: "approval")

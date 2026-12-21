@@ -9,10 +9,13 @@ public struct HubRouter: Sendable {
         public var note: String?
         public var approval: ApprovalRequest?
         public var reply: TurnReplyRequest?
+        public var preTool: PreToolRequest?
+        public var toolCall: MCPServer.PendingCall?
 
         public init(response: HTTPResponse, events: [AgentEvent], usage: [UsageRecord] = [],
                     prompts: [PromptRecord] = [], note: String?, approval: ApprovalRequest? = nil,
-                    reply: TurnReplyRequest? = nil) {
+                    reply: TurnReplyRequest? = nil, preTool: PreToolRequest? = nil,
+                    toolCall: MCPServer.PendingCall? = nil) {
             self.response = response
             self.events = events
             self.usage = usage
@@ -20,13 +23,31 @@ public struct HubRouter: Sendable {
             self.note = note
             self.approval = approval
             self.reply = reply
+            self.preTool = preTool
+            self.toolCall = toolCall
         }
     }
 
-    public init() {}
+    private let port: Int
+    private let mcp: MCPServer
+
+    public init(port: Int = HoplyEndpoint.defaultPort, version: String = "0") {
+        self.port = port
+        mcp = MCPServer(version: version)
+    }
 
     public func handle(_ request: HTTPRequest, now: Date = Date()) -> Outcome {
         let path = request.path
+        if let rejection = HubAccess.rejection(of: request, port: port) {
+            return Outcome(response: rejection.response, events: [], note: rejection.note)
+        }
+        if HubAccess.isMCP(path) {
+            switch mcp.handle(request) {
+            case .respond(let response): return Outcome(response: response, events: [], note: nil)
+            case .call(let call): return Outcome(response: call.response(.notReady), events: [], note: nil,
+                                                 toolCall: call)
+            }
+        }
         if request.method == "GET" && (path == "/health" || path == "/") {
             return Outcome(response: .text("Hoply is listening\n"), events: [], note: nil)
         }
@@ -99,6 +120,7 @@ public struct HubRouter: Sendable {
                                                   headers: request.headers, now: now)
         let reply = TurnReply.request(source: source, eventName: eventName, json: json, headers: request.headers,
                                       now: now)
-        return Outcome(response: .json(), events: events, note: nil, approval: approval, reply: reply)
+        return Outcome(response: .json(), events: events, note: nil, approval: approval, reply: reply,
+                       preTool: PreToolRequest.request(source: source, eventName: eventName, json: json))
     }
 }

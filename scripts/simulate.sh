@@ -72,6 +72,7 @@ step "Codex CLI asks for permission (never held: Codex shows its own prompt)"
 
 agy_hook SessionStart
 agy_hook PreInvocation ',"invocationNum":0,"initialNumSteps":1'
+agy_hook PreToolUse ',"stepIdx":2,"toolCall":{"id":"sim-a1","name":"run_command","args":{"CommandLine":"npm run build"}}'
 agy_hook PostToolUse ',"stepIdx":2,"error":"","toolCall":{"id":"sim-a1","name":"run_command","args":{"CommandLine":"npm run build"}}'
 agy_hook PreInvocation ',"invocationNum":1,"initialNumSteps":1'
 step "Antigravity CLI is working (run_command)"

@@ -175,7 +175,7 @@ enum AwayText {
     }
 
     static func fixHelp(_ agents: [ConnectableAgent]) -> String {
-        "Write Hoply's current hooks for \(list(agents)); your own hooks and settings stay"
+        "Write Hoply's current hooks and MCP server for \(list(agents)); your own settings stay"
     }
 
     private static func list(_ agents: [ConnectableAgent]) -> String {

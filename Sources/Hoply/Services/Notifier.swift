@@ -5,6 +5,7 @@ import UserNotifications
 nonisolated enum NotificationTarget: Sendable, Equatable {
     case session(SessionKey)
     case limits
+    case spending
     case localModel
     case update
     case panel
@@ -24,6 +25,8 @@ nonisolated enum NotificationTarget: Sendable, Equatable {
             self = .session(SessionKey(source: source, id: id))
         case .limit:
             self = .limits
+        case .budget:
+            self = .spending
         case .localModelOffline:
             self = .localModel
         case .update:

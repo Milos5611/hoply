@@ -19,13 +19,19 @@ public final class HubServer: @unchecked Sendable {
     public var onApprovalClosed: (@Sendable (String) -> Void)?
     public var onReply: (@Sendable (TurnReplyRequest, [AgentEvent]) -> Void)?
     public var onReplyClosed: (@Sendable (String) -> Void)?
+    public var onToolCall: (@Sendable (MCPToolCall, @escaping @Sendable (MCPToolResult) -> Void) -> Void)?
 
     private let queue = DispatchQueue(label: "hoply.hub")
-    private let router = HubRouter()
+    private let version: String
+    private let toolCallLimit: TimeInterval
+    private var router: HubRouter
     private var listener: NWListener?
     private var holdsApprovals = false
     private var holdsReplies = false
+    private var budgetBlocks = BudgetBlocks.none
     private var held: [String: Held] = [:]
+    private var toolCalls: [UInt64: ToolCall] = [:]
+    private var lastToolCall: UInt64 = 0
 
     private enum Hold {
         case approval
@@ -39,7 +45,19 @@ public final class HubServer: @unchecked Sendable {
         let release: HTTPResponse
     }
 
-    public init() {}
+    private struct ToolCall {
+        let call: MCPServer.PendingCall
+        let connection: NWConnection
+        let expiry: DispatchWorkItem
+    }
+
+    public static let toolCallLimit: TimeInterval = 10
+
+    public init(version: String? = nil, toolCallLimit: TimeInterval = HubServer.toolCallLimit) {
+        self.version = version ?? Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+        self.toolCallLimit = toolCallLimit
+        router = HubRouter(version: self.version)
+    }
 
     public func start(port: UInt16) {
         queue.async { [weak self] in self?.startOnQueue(port: port) }
@@ -48,6 +66,7 @@ public final class HubServer: @unchecked Sendable {
     public func stop() {
         queue.async { [weak self] in
             self?.releaseAll()
+            self?.stopToolCalls()
             self?.listener?.cancel()
             self?.listener = nil
             self?.onStatus?(.stopped)
@@ -70,6 +89,10 @@ public final class HubServer: @unchecked Sendable {
         }
     }
 
+    public func setBudgetBlocks(_ blocks: BudgetBlocks) {
+        queue.async { [weak self] in self?.budgetBlocks = blocks }
+    }
+
     public func resolve(_ id: String, _ decision: ApprovalDecision) {
         queue.async { [weak self] in
             self?.finish(id, with: PermissionApproval.response(decision), only: .approval, notify: false)
@@ -90,6 +113,7 @@ public final class HubServer: @unchecked Sendable {
     private func startOnQueue(port: UInt16) {
         listener?.cancel()
         listener = nil
+        router = HubRouter(port: Int(port), version: version)
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
             onStatus?(.failed("Invalid port \(port)"))
             return
@@ -138,6 +162,12 @@ public final class HubServer: @unchecked Sendable {
         receive(on: connection, buffer: Data(), sentContinue: false)
     }
 
+    private static func realPath(_ path: String) -> String? {
+        guard let resolved = realpath(path, nil) else { return nil }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+
     private static func isLoopback(_ host: NWEndpoint.Host) -> Bool {
         switch host {
         case .ipv4(let address): return address.isLoopback
@@ -158,7 +188,12 @@ public final class HubServer: @unchecked Sendable {
 
             switch HTTPRequestParser.parse(buffer) {
             case .complete(let request):
-                let outcome = self.router.handle(request)
+                var outcome = self.router.handle(request)
+                if let preTool = outcome.preTool, !self.budgetBlocks.isEmpty,
+                   let denial = BudgetGate.response(for: preTool, blocks: self.budgetBlocks,
+                                                    realPath: HubServer.realPath) {
+                    outcome.response = denial
+                }
                 if let approval = outcome.approval, self.holdsApprovals, let onApproval = self.onApproval {
                     self.hold(approval.id, .approval, on: connection, limit: PermissionApproval.holdLimit,
                               release: PermissionApproval.response(nil))
@@ -169,6 +204,10 @@ public final class HubServer: @unchecked Sendable {
                     self.hold(reply.id, .reply, on: connection, limit: TurnReply.holdLimit,
                               release: TurnReply.response(nil))
                     onReply(reply, outcome.events)
+                    return
+                }
+                if let call = outcome.toolCall, let onToolCall = self.onToolCall {
+                    self.ask(onToolCall, for: call, on: connection)
                     return
                 }
                 if !outcome.events.isEmpty { self.onEvents?(outcome.events) }
@@ -235,6 +274,42 @@ public final class HubServer: @unchecked Sendable {
 
     private func releaseAll(_ hold: Hold? = nil) {
         for (id, entry) in held where hold == nil || entry.hold == hold { finish(id, notify: true) }
+    }
+
+    // MARK: - Tool calls
+
+    private func ask(_ onToolCall: (MCPToolCall, @escaping @Sendable (MCPToolResult) -> Void) -> Void,
+                     for call: MCPServer.PendingCall, on connection: NWConnection) {
+        lastToolCall += 1
+        let id = lastToolCall
+        let expiry = DispatchWorkItem { [weak self] in self?.finishToolCall(id, .timedOut) }
+        toolCalls[id] = ToolCall(call: call, connection: connection, expiry: expiry)
+        queue.asyncAfter(deadline: .now() + toolCallLimit, execute: expiry)
+        watchToolCall(id, on: connection)
+        onToolCall(call.call) { [weak self] result in
+            guard let self else { return }
+            self.queue.async { self.finishToolCall(id, result) }
+        }
+    }
+
+    private func finishToolCall(_ id: UInt64, _ result: MCPToolResult) {
+        guard let entry = toolCalls.removeValue(forKey: id) else { return }
+        entry.expiry.cancel()
+        send(entry.call.response(result), on: entry.connection)
+    }
+
+    private func watchToolCall(_ id: UInt64, on connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1024) { [weak self] _, _, isComplete, error in
+            guard let self, let entry = self.toolCalls[id] else { return }
+            guard isComplete || error != nil else { return self.watchToolCall(id, on: connection) }
+            self.toolCalls[id] = nil
+            entry.expiry.cancel()
+            connection.cancel()
+        }
+    }
+
+    private func stopToolCalls() {
+        for id in Array(toolCalls.keys) { finishToolCall(id, .stopping) }
     }
 
     private func send(_ response: HTTPResponse, on connection: NWConnection) {

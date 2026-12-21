@@ -6,6 +6,7 @@ public enum NotificationKind: String, Sendable, Hashable {
     case limit
     case localModelOffline = "local-model-offline"
     case update
+    case budget
 }
 
 public enum NotificationCause: String, Sendable, Hashable, CaseIterable {
@@ -16,12 +17,14 @@ public enum NotificationCause: String, Sendable, Hashable, CaseIterable {
     case limitReset = "limit-reset"
     case localModelOffline = "local-model-offline"
     case update
+    case budget
 
     public var kind: NotificationKind {
         switch self {
         case .permission, .input: return .permission
         case .yourTurn: return .yourTurn
         case .limit, .limitReset: return .limit
+        case .budget: return .budget
         case .localModelOffline: return .localModelOffline
         case .update: return .update
         }
@@ -34,6 +37,7 @@ public enum NotificationCause: String, Sendable, Hashable, CaseIterable {
         case .limit: self = .limit
         case .localModelOffline: self = .localModelOffline
         case .update: self = .update
+        case .budget: self = .budget
         }
     }
 }
@@ -142,6 +146,7 @@ public struct NotificationPolicy: Sendable {
     public static let localModelOfflineID = "local-model:offline"
     public static let limitsThreadID = "limits"
     public static let localModelThreadID = "local-model"
+    public static let budgetsThreadID = "budgets"
 
     private struct Cooldown: Hashable {
         var session: SessionKey
@@ -167,6 +172,7 @@ public struct NotificationPolicy: Sendable {
     private var postedLimitAlerts: [String: Date] = [:]
     private var modelServers: [String: LocalModelWatch] = [:]
     private var limitedWatches: [LimitProvider: LimitedWatch] = [:]
+    public var budgetAlertMarks: [String: Date] = [:]
 
     public init(preferences: NotificationPreferences = NotificationPreferences(), calendar: Calendar = .current) {
         self.preferences = preferences
@@ -357,6 +363,71 @@ public struct NotificationPolicy: Sendable {
             id: id, kind: .limit, interruption: .active,
             title: "\(provider.displayName) \(watch.kind.limitPhrase) reset", body: body,
             threadID: Self.limitsThreadID, session: waiting.count == 1 ? waiting.first?.key : nil, cause: .limitReset)
+    }
+
+    // MARK: - Budgets
+
+    public static func budgetAlertID(_ status: BudgetStatus, level: BudgetStatus.State) -> String {
+        let cents = Int((status.budget.capUSD * 100).rounded())
+        return "budget:\(status.budget.id):\(Int(status.period.start.timeIntervalSince1970)):\(cents):"
+            + (level == .reached ? "cap" : "warn")
+    }
+
+    public mutating func budgetsUpdated(_ statuses: [BudgetStatus],
+                                        enforcement: [AgentSource: BudgetEnforcement] = [:],
+                                        now: Date = Date()) -> NotificationActions {
+        budgetAlertMarks = budgetAlertMarks.filter { now < $0.value }
+        var actions = NotificationActions()
+        for status in statuses where status.state != .under {
+            let id = Self.budgetAlertID(status, level: status.state)
+            guard budgetAlertMarks[id] == nil, preferences.enabled, !isQuiet(at: now) else { continue }
+            budgetAlertMarks[id] = status.period.end
+            if status.state == .reached {
+                let warned = Self.budgetAlertID(status, level: .warned)
+                if budgetAlertMarks[warned] == nil { budgetAlertMarks[warned] = status.period.end }
+            }
+            actions.post.append(Self.budgetRequest(status, id: id, enforcement: enforcement))
+        }
+        return actions
+    }
+
+    private static func budgetRequest(_ status: BudgetStatus, id: String,
+                                      enforcement: [AgentSource: BudgetEnforcement]) -> NotificationRequest {
+        let budget = status.budget
+        let reached = status.state == .reached
+        let spent = BudgetStatus.usd(status.spent.usd) + (status.hasUnpriced ? "+" : "")
+        var body = "\(spent) of \(BudgetStatus.usd(budget.capUSD)) \(budget.period.phrase)"
+        if let projected = status.projectedUSD, !reached { body += ", on pace for \(BudgetStatus.usd(projected))" }
+        body += "."
+        if status.hasUnpriced { body += " Includes unpriced usage, so the real spend is higher." }
+        if reached && status.denies { body += denyNote(budget, enforcement: enforcement) }
+        let title = reached ? "\(status.title) budget reached"
+            : "\(status.title) budget at \(Int((status.share * 100).rounded(.down)))%"
+        return NotificationRequest(id: id, kind: .budget, interruption: reached ? .active : .passive, title: title,
+                                   body: body, threadID: budgetsThreadID)
+    }
+
+    private static func denyNote(_ budget: Budget, enforcement: [AgentSource: BudgetEnforcement]) -> String {
+        let denying = budget.deniesSources.filter { enforcement[$0] == .denies }
+        let outdated = budget.deniesSources.filter { enforcement[$0] == .reconnectToEnforce }
+        var note = ""
+        if !denying.isEmpty {
+            let whose = { () -> String in
+                if case .agent = budget.scope { return "" }
+                return listed(denying.map(\.displayName)) + " "
+            }()
+            note += " New \(whose)tool calls are denied until \(budget.period.nextPhrase)."
+        }
+        if !outdated.isEmpty {
+            note += " Update \(listed(outdated.map(\.displayName))) in Settings → Agents to deny "
+                + (outdated.count == 1 ? "its" : "their") + " tool calls."
+        }
+        return note
+    }
+
+    private static func listed(_ names: [String]) -> String {
+        guard names.count > 1, let last = names.last else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " and " + last
     }
 
     // MARK: - Local model

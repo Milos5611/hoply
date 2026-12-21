@@ -39,6 +39,8 @@ struct SettingsView: View {
 
                 NotificationSettings(settings: live)
 
+                BudgetSettings()
+
                 if model.iCloudLink.isAvailable {
                     PhoneSettings()
                 }

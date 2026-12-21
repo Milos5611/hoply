@@ -66,7 +66,7 @@ final class AntigravityHookTests: XCTestCase {
         XCTAssertTrue(SessionStatus(session).needsAction, "in Waiting on you")
         XCTAssertNil(HookMapper.events(source: .antigravityCLI, eventName: nil, json: [
             "hookEventName": "PreToolUse", "conversationId": id,
-        ]).first, "PreToolUse is never registered: its decision would gate the tool")
+        ]).first, "PreToolUse only gets the hub's answer, never a state change")
 
         var payload = try XCTUnwrap(try Fixture.hookPayloads("antigravity_hooks.json")["Stop"])
         payload["terminationReason"] = "ERROR"
@@ -160,11 +160,14 @@ final class AntigravityHooksFileTests: XCTestCase {
         XCTAssertTrue(command.contains("X-Hoply-Pid: $PPID"))
         XCTAssertTrue(command.hasSuffix(ClaudeCodeHooks.marker))
         XCTAssertFalse(command.contains("X-Hoply-Approve") || command.contains("X-Hoply-Reply"))
-        XCTAssertFalse(AntigravityHooks.events.contains("PreToolUse"), "its decision is required and gates the tool")
-        XCTAssertEqual(AntigravityHooks.events, ["SessionStart", "PreInvocation", "PostToolUse", "Stop"])
+        XCTAssertEqual(AntigravityHooks.events, ["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"])
+        XCTAssertEqual(hooks.preToolCommand,
+                       #"out=$(curl -sf -m 2 -H 'Expect:' -H 'Content-Type: application/json' -H "X-Hoply-Pid: $PPID" --data-binary @- http://127.0.0.1:4318/hooks/antigravity-cli || true); [ -n "$out" ] || out='{}'; printf '%s\n' "$out" # hoply"#)
         let hook = hooks.namedHook
         XCTAssertTrue(SettingsJSON.same(hook["PostToolUse"] as Any,
                                         [["matcher": "*", "hooks": [hooks.handler]]]), "tool events are grouped")
+        XCTAssertTrue(SettingsJSON.same(hook["PreToolUse"] as Any, [["matcher": "*", "hooks": [[
+            "type": "command", "command": hooks.preToolCommand, "timeout": 5]]]]), "prints the hub's answer")
         XCTAssertTrue(SettingsJSON.same(hook["Stop"] as Any, [hooks.handler]), "the others are flat")
         XCTAssertEqual(hooks.handler["timeout"] as? Int, 5, "seconds; agy waits for every hook")
     }

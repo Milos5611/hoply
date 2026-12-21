@@ -4,6 +4,7 @@ public struct ClaudeCodeHooks: Equatable, Sendable {
     public static let marker = "# hoply"
     public static let approvalEvent = "PermissionRequest"
     public static let replyEvent = "Stop"
+    public static let preToolEvent = "PreToolUse"
     public static let replyStatusMessage = "Waiting for your reply in Hoply"
     public static let events = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest",
                                 "Notification", "Elicitation", "ElicitationResult", "SubagentStart", "SubagentStop",
@@ -22,6 +23,12 @@ public struct ClaudeCodeHooks: Equatable, Sendable {
 
     public var hookCommand: String {
         "curl -s -m 2 -o /dev/null -H 'Expect:' -H 'Content-Type: application/json' -H \"X-Hoply-Pid: $PPID\" "
+            + "--data-binary @- \(endpoint)/hooks/claude-code || true \(Self.marker)"
+    }
+
+    // Prints the hub's answer (`{}` or a budget deny); `-f` and `|| true` print nothing and exit 0 when Hoply is down.
+    public var preToolCommand: String {
+        "curl -sf -m 2 -H 'Expect:' -H 'Content-Type: application/json' -H \"X-Hoply-Pid: $PPID\" "
             + "--data-binary @- \(endpoint)/hooks/claude-code || true \(Self.marker)"
     }
 
@@ -52,6 +59,8 @@ public struct ClaudeCodeHooks: Equatable, Sendable {
         case Self.replyEvent:
             ["type": "command", "command": replyCommand, "timeout": TurnReply.hookTimeout,
              "statusMessage": Self.replyStatusMessage]
+        case Self.preToolEvent:
+            ["type": "command", "command": preToolCommand, "timeout": Self.hookTimeout]
         default:
             ["type": "command", "command": hookCommand, "timeout": Self.hookTimeout]
         }

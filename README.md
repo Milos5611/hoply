@@ -35,9 +35,9 @@ background, installs it the next time it quits, and the card's Restart to Update
 the check off in Settings → Updates; "Check for Updates…" is also in the menu bar icon's right-click menu. The
 Homebrew cask is marked `auto_updates`, so `brew upgrade` leaves Hoply to its own updater unless you pass `--greedy`.
 
-**Uninstall.** First disconnect your agents in Settings → Agents, which removes Hoply's hooks from their config, then
-delete the app. `brew uninstall --zap --cask hoply` also deletes Hoply's data, usage history included, but it doesn't
-remove the agent hooks.
+**Uninstall.** First disconnect your agents in Settings → Agents, which removes Hoply's hooks and MCP server from
+their config, then delete the app. `brew uninstall --zap --cask hoply` also deletes Hoply's data, usage history included, but it doesn't
+remove the agent hooks or MCP entries.
 
 ## First run
 
@@ -46,20 +46,30 @@ remove the agent hooks.
 2. Restart any agent session that was already running, so it picks up the hooks.
 3. Using Codex CLI? Open Codex, run `/hooks` and trust Hoply's hooks. Codex runs a hook only after you trust it.
 
-That's it: start an agent and its session shows up in the panel within a second. Here's what Connect writes:
+That's it: start an agent and its session shows up in the panel within a second. Connect also adds Hoply's
+[MCP server](#for-agents) as `hoply`, so your agents can ask Hoply questions. Here's what Connect writes:
 
-- **Claude Code:** hooks and OpenTelemetry log settings in `~/.claude/settings.json`.
-- **Codex CLI:** hooks in `~/.codex/hooks.json`.
+- **Claude Code:** hooks and OpenTelemetry log settings in `~/.claude/settings.json`. The MCP server is added by
+  Claude Code itself, with `claude mcp add --scope user` (it lands in `~/.claude.json`). The Mac App Store edition
+  can't run `claude`, so there you copy that command and run it.
+- **Codex CLI:** hooks in `~/.codex/hooks.json`, and a `[mcp_servers.hoply]` table in `~/.codex/config.toml`. Every
+  other line of that file stays as it is; if Hoply can't add the table safely, it shows you the lines to add.
 - **Copilot CLI:** a hooks file at `~/.copilot/hooks/hoply.json`. Disconnect renames it instead of deleting it.
-  Copilot's agent in JetBrains IDEs runs the same hooks, so its sessions show up too, as Copilot CLI.
+  Copilot's agent in JetBrains IDEs runs the same hooks, so its sessions show up too, as Copilot CLI. The MCP server
+  goes into `~/.copilot/mcp-config.json`.
 - **Antigravity CLI (`agy`):** a named hook `hoply` in `~/.gemini/config/hooks.json`, next to your own named hooks.
-  It only reports (session start, each model call, each finished tool, the end of a turn) and always answers `agy`
-  with `{}`, so it never asks you anything or blocks a tool, also when Hoply isn't running. `agy` has no session-end
-  hook, so Hoply ends the session when the `agy` process its hooks came from quits.
+  It reports session start, each model call, each tool before and after it runs, and the end of a turn. It answers
+  `agy` with `{}`, so `agy`'s own prompt decides as usual, also when Hoply isn't running; the one exception is a tool
+  call while a budget you set to deny is reached (see Rules and budgets). `agy` has no session-end hook, so Hoply ends
+  the session when the `agy` process its hooks came from quits. The MCP server goes into
+  `~/.gemini/config/mcp_config.json`.
+
+If you connected an agent with an earlier version, press **Add** next to "MCP server not registered" on its row.
+Disconnect removes the MCP server with the hooks. A server of your own that is also called `hoply` is left alone.
 
 Hoply backs a file up before changing it, keeps your own hooks and settings, and touches only its own entries, so
 connecting again is safe. If you change Hoply's port, the Agents card says Update, and pressing it rewrites the hooks
-(Codex then asks you to trust them again). If your agent config lives somewhere else (`CLAUDE_CONFIG_DIR`,
+and the MCP entry (Codex then asks you to trust the hooks again). If your agent config lives somewhere else (`CLAUDE_CONFIG_DIR`,
 `CODEX_HOME`, `COPILOT_HOME`; for Antigravity, whose `agy` has no such variable, Hoply's own `HOPLY_GEMINI_HOME`), set
 the folders in Settings → History.
 
@@ -80,6 +90,9 @@ Copilot in JetBrains, Qwen Code, model servers and Claude plan limits take one m
 - **Away mode** (off by default). Hoply holds Claude Code and Copilot CLI sessions at the end of each turn, so you can
   tell the agent what to do next from the panel or the notification's Reply field. Claude Code's permission prompts
   come to Hoply too, and the Mac stays awake.
+- **Rules and budgets.** Daily and monthly caps in API-equivalent dollars for a project or an agent, with an alert
+  at a share you set (80% by default) and at the cap. When a cap is reached, Hoply only tells you (the default), or
+  denies new tool calls in Claude Code, Copilot CLI and Antigravity CLI until the next day or month.
 - **Usage history and cost.** API-equivalent cost per project, model, day and agent, from a local database that
   outlives the agents' own records. Copilot's premium requests and AI units come straight from Copilot.
 - **Local model servers.** vLLM, tensorfold, llama.cpp, SGLang, TGI, Ollama, LM Studio and other OpenAI-compatible
@@ -91,6 +104,9 @@ Copilot in JetBrains, Qwen Code, model servers and Claude plan limits take one m
   Antigravity's weekly Gemini limit comes from `agy usage` (hoply.dev and Homebrew builds only).
 - **Command palette** on ⌥Space, from any app: sessions, projects, Dashboard pages and actions. Resume a finished
   session in Terminal.
+- **An MCP server for your agents.** Claude Code, Codex CLI, Copilot CLI and Antigravity CLI can ask Hoply what
+  something cost, who else is working in a repository, and how much of a plan limit or budget is left. See
+  [For agents](#for-agents).
 - **A Dashboard window** with Overview, Projects, Sessions, Spending, Local model and Limits pages.
 - **Storage.** A Dashboard page with a tree of what Claude Code, Copilot CLI, Codex CLI and Antigravity CLI keep on
   your Mac (scratchpads, transcripts, session files, caches, logs), largest first and linked to Hoply's sessions. Move
@@ -113,9 +129,70 @@ Copilot in JetBrains, Qwen Code, model servers and Claude plan limits take one m
 
 Anything else that talks to your model server, such as a chat app, shows up in that server's card too.
 
+## For agents
+
+Hoply serves a read-only [MCP](https://modelcontextprotocol.io) server at `http://127.0.0.1:4318/mcp` (Streamable
+HTTP, your port if you changed it) while the app is running. It has four tools:
+
+| Tool | Answers |
+|---|---|
+| `sessions` | Which agents are working right now, where, on what, and what each session has cost. Lets agents in one repository see each other. |
+| `spend` | What a session, a project or a period cost, by agent and model. |
+| `limits` | How much of the Claude, Codex and Antigravity plan limits is used, the pace and when each resets. |
+| `budget` | The budgets you set, what is left of each, and whether it denies tool calls right now. |
+
+Answers cover this Mac only. Costs are API-equivalent US dollars, and unpriced is never shown as $0. No tool returns
+replies, tool output or file contents. Answers do hold project names, folders and branches, and the session titles
+Claude Code and Antigravity CLI write themselves: a short summary of your first prompt, which can repeat a prompt of a
+few words. Other titles are left out, because they can be the start of your prompt. Whatever your agent reads it may
+send to its model provider. No tool changes anything. Hoply writes no allow rules, so your agent may ask you before it
+first uses a tool.
+
+### Set up from an agent
+
+Download Hoply, then connect one agent (`claude-code`, `codex-cli`, `copilot-cli` or `antigravity-cli`). An
+existing `/Applications/Hoply.app` is never overwritten.
+
+```bash
+if [ ! -d /Applications/Hoply.app ]; then
+  tmp=$(mktemp -d) && mkdir "$tmp/mnt" &&
+  curl -fsSL -o "$tmp/Hoply.dmg" https://hoply.dev/download &&
+  hdiutil attach -nobrowse -readonly -mountpoint "$tmp/mnt" "$tmp/Hoply.dmg" &&
+  cp -R "$tmp/mnt/Hoply.app" /Applications/ &&
+  hdiutil detach "$tmp/mnt"
+fi
+open -a Hoply
+/Applications/Hoply.app/Contents/MacOS/Hoply --connect claude-code
+```
+
+`--connect` prints a line for the hooks and one for the MCP server, then a `Next:` line for each step left to you:
+restart running sessions, trust Codex's hooks with `/hooks`, approve the tools when your agent asks. It exits 0 when
+done, 1 when a part failed or has to be done by hand, 2 for wrong arguments; `--help` lists the agents and variables.
+`--disconnect` undoes it.
+
+Prefer the [Mac App Store](https://apps.apple.com/app/id6835878355)? Install it there and press Connect in Settings →
+Agents: that edition refuses `--connect`.
+
+### Claude Code plugin
+
+This repository is also a Claude Code plugin marketplace. The `hoply-tools` plugin adds the MCP server (on port 4318)
+and a skill that tells Claude when to ask Hoply:
+
+```
+/plugin marketplace add Milos5611/hoply
+/plugin install hoply-tools@hoply-app
+```
+
+It adds no hooks, so sessions still need Connect. With Connect's MCP entry at the same address, Claude Code connects
+once. The skill file, [plugins/hoply-tools/skills/hoply/SKILL.md](plugins/hoply-tools/skills/hoply/SKILL.md), is a
+plain Agent Skill you can copy to any agent that reads them.
+
 ## Privacy
 
-- Hoply's listener is bound to `127.0.0.1` and turns away any connection that isn't from your Mac.
+- Hoply's listener is bound to `127.0.0.1` and turns away any connection that isn't from your Mac, and any request
+  a web page in your browser sends.
+- The [MCP server](#for-agents) only reads, and only answers programs on this Mac. What an agent reads from it
+  becomes part of its conversation, so it may reach that agent's model provider.
 - No account, no analytics, no crash reporter. Nothing your agents do is sent anywhere.
 - Hoply makes four kinds of outgoing request:
   - to the **model servers you add**;
@@ -142,7 +219,7 @@ Anything else that talks to your model server, such as a chat app, shows up in t
   runs it.
 - Agent records (transcripts, Codex session files, Copilot's database and session files, Antigravity's conversation
   transcripts) are read, never changed.
-  The exceptions are things you ask for: Connect writes the hook config above, and Storage moves the files and folders
+  The exceptions are things you ask for: Connect writes the hook and MCP config above, and Storage moves the files and folders
   you pick to the Trash.
 - Usage history lives in `~/Library/Application Support/Hoply/hoply.sqlite`, with the summaries from your other Macs
   kept apart from this Mac's own. Model-server tokens and passwords live in
@@ -192,7 +269,21 @@ history, like Codex's. The Mac App Store edition doesn't run other programs, so 
 
 **Codex OpenTelemetry (optional).** Codex's session files already give Hoply its usage. For live token counts as well,
 add an `[otel]` exporter to Codex's `config.toml`: `otlp-http` with `protocol = "json"` and the endpoint
-`http://127.0.0.1:4318/v1/logs`. Hoply never writes `config.toml` itself.
+`http://127.0.0.1:4318/v1/logs`. Hoply never writes this part: its only table in `config.toml` is
+`[mcp_servers.hoply]`.
+
+**MCP server in Qwen Code.** Add this to `~/.qwen/settings.json`:
+
+```json
+"mcpServers": { "hoply": { "httpUrl": "http://127.0.0.1:4318/mcp" } }
+```
+
+**MCP server in Copilot for JetBrains.** Add this to `~/.config/github-copilot/intellij/mcp.json` (Copilot Chat, Agent
+mode, the tools icon):
+
+```json
+{ "servers": { "hoply": { "url": "http://127.0.0.1:4318/mcp" } } }
+```
 
 **Check that events arrive.** The panel footer says "Listening on 127.0.0.1:4318", or why it isn't. If another
 OpenTelemetry collector already has port 4318, change the port in Settings → Listener, then press Update on each
@@ -270,6 +361,34 @@ hook: if Settings → Agents shows Claude Code as needing an update, press Updat
 - Copilot CLI and Codex CLI aren't supported: their permission hooks run before their own rules and prompt, so holding
   one would stall every tool call.
 - The Allow button on a notification asks macOS to unlock first.
+
+</details>
+
+<details>
+<summary><b>Rules and budgets</b></summary>
+
+A budget is a daily or monthly cap in API-equivalent dollars, the cost the panel and Dashboard show, for one project
+or one agent. There are none until you add one. Days and months follow your Mac's calendar, and only this Mac's usage
+counts.
+
+- Settings → Budgets lists them. Add Budget asks for Applies to (a project or an agent), Period (Daily or Monthly),
+  Cap (dollars), Warn at (percent of the cap) and At the cap (Notify only or Deny new tool calls); the pencil edits
+  a budget and the bin removes it. The Spending page has a Budgets card with each budget's spend, pace and state,
+  and Settings → Agents says per agent whether a deny works there, needs Update, or only alerts.
+- Hoply alerts once at your warning share (80% by default) and once at the cap, per budget and period, through the
+  usual notifications: the master switch and quiet hours apply.
+- Usage Hoply can't price never counts as $0: the budget shows "$x+" and its alerts say the real spend is higher.
+- When reached, a budget either only alerts (the default) or denies new tool calls. A denied call gets the reason
+  "Hoply budget reached" and the budget's name, and the agent carries on without that tool. It lasts until the day
+  or month ends, or until you raise the cap, switch the budget to alerts only, or remove it.
+- Deny works for Claude Code, Copilot CLI and Antigravity CLI through their pre-tool hook (`PreToolUse`,
+  `preToolUse`). It needs Hoply's current hooks: if Settings → Agents shows the agent as needing an update, press
+  Update once and restart running sessions. Codex CLI and Qwen Code budgets only alert.
+- A Copilot CLI budget covers Copilot's agent in JetBrains too, which runs the same hooks; whether it honours the deny
+  is unverified.
+- Hoply answers at once and never holds the hook. With no budget reached the hook answers no decision (`{}`), so
+  the agent's own permission rules and prompts decide as before. With Hoply not running or slow, the
+  hook gives up after 2 seconds and the tool runs.
 
 </details>
 

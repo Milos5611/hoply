@@ -132,7 +132,7 @@ struct FolderAccessRow: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .disabled(connections.isBusy)
-                .help("Opens a window where you pick \(Format.path(expected)). Hoply reads it, and adds its hooks there only when you connect \(folder.displayName).")
+                .help("Opens a window where you pick \(Format.path(expected)). Hoply reads it, and adds its hooks and MCP server there only when you connect \(folder.displayName).")
         } else if showsRemove, case .granted(let granted) = access {
             Button("Remove") { model.revokeFolderAccess(folder) }
                 .buttonStyle(.bordered)
@@ -201,19 +201,19 @@ struct NoticeLine: View {
 }
 
 enum FolderAccessText {
-    static let why = "Hoply runs in the Mac App Store sandbox, so it sees Claude Code's, Codex's, Antigravity's and Copilot's folders only once you allow them. It reads them for your sessions, token usage and costs, and adds its hooks there when you connect an agent."
+    static let why = "Hoply runs in the Mac App Store sandbox, so it sees Claude Code's, Codex's, Antigravity's and Copilot's folders only once you allow them. It reads them for your sessions, token usage and costs, and adds its hooks and MCP server there when you connect an agent."
 
     static let noneInstalled = "Hoply shows sessions, token usage and costs from Claude Code, Codex, Antigravity and Copilot. None of them is installed on this Mac yet; once one is, connect it in Settings → Agents."
 
     static func connectAll(_ agents: [ConnectableAgent], directories: [String]) -> String {
         let button = agents.count > 1 ? "Connect All" : "Connect"
         let whose = agents.count > 1 ? "your agents'" : "\(agents[0].displayName)'s"
-        guard !directories.isEmpty else { return "\(button) adds Hoply's hooks so \(whose) sessions show up here." }
-        return "Click \(button) and allow your home folder when macOS asks. Hoply then reads \(whose) usage and adds its hooks to \(paths(directories))."
+        guard !directories.isEmpty else { return "\(button) adds Hoply's hooks and MCP server so \(whose) sessions show up here." }
+        return "Click \(button) and allow your home folder when macOS asks. Hoply then reads \(whose) usage and adds its hooks and MCP server to \(paths(directories))."
     }
 
     static func homeMessage(_ directories: [String]) -> String {
-        "Allow your home folder so Hoply can read your agents' usage and add its hooks to \(paths(directories)). Hoply changes nothing else."
+        "Allow your home folder so Hoply can read your agents' usage and add its hooks and MCP server to \(paths(directories)). Hoply changes nothing else."
     }
 
     static func reason(_ folder: AgentFolder) -> String {
@@ -226,7 +226,7 @@ enum FolderAccessText {
     }
 
     static func panelMessage(_ folder: AgentFolder, expected: String) -> String {
-        "Allow \(Format.path(expected)) so Hoply can show \(reason(folder)) and add its hooks for \(folder.displayName)."
+        "Allow \(Format.path(expected)) so Hoply can show \(reason(folder)) and add its hooks and MCP server for \(folder.displayName)."
     }
 
     static func buttonTitle(_ access: FolderAccess) -> String {

@@ -5,8 +5,9 @@ public struct AntigravityHooks: Equatable, Sendable {
     public static let fileName = "hooks.json"
     public static let dataFolderName = "antigravity-cli"
     public static let hookName = "hoply"
-    public static let events = ["SessionStart", "PreInvocation", "PostToolUse", "Stop"]
-    public static let toolEvents: Set<String> = ["PostToolUse"]
+    public static let preToolEvent = "PreToolUse"
+    public static let events = ["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"]
+    public static let toolEvents: Set<String> = ["PreToolUse", "PostToolUse"]
     public static let hookTimeout = 5
 
     public let port: Int
@@ -23,13 +24,26 @@ public struct AntigravityHooks: Equatable, Sendable {
             + "--data-binary @- \(endpoint)/hooks/antigravity-cli || true; echo '{}' \(ClaudeCodeHooks.marker)"
     }
 
+    // `agy` lets the tool run on empty or bad output too, but `{}` is the documented "no decision".
+    public var preToolCommand: String {
+        "out=$(curl -sf -m 2 -H 'Expect:' -H 'Content-Type: application/json' -H \"X-Hoply-Pid: $PPID\" "
+            + "--data-binary @- \(endpoint)/hooks/antigravity-cli || true); [ -n \"$out\" ] || out='{}'; "
+            + "printf '%s\\n' \"$out\" \(ClaudeCodeHooks.marker)"
+    }
+
     public var handler: [String: Any] {
         ["type": "command", "command": hookCommand, "timeout": Self.hookTimeout]
+    }
+
+    public func handler(for event: String) -> [String: Any] {
+        guard event == Self.preToolEvent else { return handler }
+        return ["type": "command", "command": preToolCommand, "timeout": Self.hookTimeout]
     }
 
     public var namedHook: [String: Any] {
         var hook: [String: Any] = [:]
         for event in Self.events {
+            let handler = handler(for: event)
             hook[event] = Self.toolEvents.contains(event) ? [["matcher": "*", "hooks": [handler]]] : [handler]
         }
         return hook

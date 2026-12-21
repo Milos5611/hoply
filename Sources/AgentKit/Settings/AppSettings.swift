@@ -30,6 +30,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var iPhoneConversations = true
     public var iCloudHistory = true
     public var turnNotificationDelay: Double = 10
+    public var budgets: [Budget] = []
 
     public static let turnNotificationDelays: [Double] = [0, 10, 30, 60, 120]
 
@@ -87,6 +88,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
         iCloudHistory = container.lenient(Bool.self, .iCloudHistory) ?? defaults.iCloudHistory
         turnNotificationDelay = container.lenient(Double.self, .turnNotificationDelay)
             .flatMap { Self.turnNotificationDelays.contains($0) ? $0 : nil } ?? defaults.turnNotificationDelay
+        if let entries = container.lenient([LenientElement<Budget>].self, .budgets) {
+            var seen: Set<String> = []
+            budgets = entries.compactMap(\.value).filter { $0.isValid && seen.insert($0.id).inserted }
+        }
     }
 
     private enum LegacyKeys: String, CodingKey {

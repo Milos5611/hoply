@@ -31,12 +31,21 @@ public struct AgentConnector: Sendable {
     public let geminiHome: String
     public let port: Int
     public let edition: Edition
-    private let grants: FolderGrants
+    public let home: String
+    let grants: FolderGrants
+    let environment: [String: String]
+    let claudeCandidates: [String]
     private let now: @Sendable () -> Date
 
     public init(claudeConfigDirectory: String, copilotHome: String, codexHome: String, geminiHome: String? = nil,
                 port: Int, edition: Edition = .current, grants: FolderGrants = .shared,
+                home: String = UserHome.path,
+                environment: [String: String] = ProcessInfo.processInfo.environment,
+                claudeCandidates: [String]? = nil,
                 now: @escaping @Sendable () -> Date = { Date() }) {
+        self.home = URL(fileURLWithPath: home).standardized.path
+        self.environment = environment
+        self.claudeCandidates = claudeCandidates ?? ClaudeCodeCLI.candidates(home: home)
         self.claudeConfigDirectory = URL(fileURLWithPath: claudeConfigDirectory).standardized.path
         self.copilotHome = URL(fileURLWithPath: copilotHome).standardized.path
         self.codexHome = URL(fileURLWithPath: codexHome).standardized.path
@@ -54,7 +63,7 @@ public struct AgentConnector: Sendable {
                   copilotHome: AgentFolder.copilot.path(settings: settings, environment: environment, home: home),
                   codexHome: AgentFolder.codex.path(settings: settings, environment: environment, home: home),
                   geminiHome: AgentFolder.gemini.path(settings: settings, environment: environment, home: home),
-                  port: settings.port, edition: edition, grants: grants)
+                  port: settings.port, edition: edition, grants: grants, home: home, environment: environment)
     }
 
     public static func defaultClaudeConfigDirectory(environment: [String: String], home: String) -> String {
@@ -195,18 +204,22 @@ public struct AgentConnector: Sendable {
         accessProblem(for: agent, followingLink: true)
     }
 
+    func accessProblem(for agent: ConnectableAgent, followingLink: Bool) -> AgentConnectorError? {
+        accessProblem(for: agent, path: configPath(for: agent), followingLink: followingLink, adding: "its hooks")
+    }
+
     // Sandboxed, the write lands where the path really is: a settings file linked elsewhere (or a linked hooks
     // folder) needs a grant there too, and Copilot's disconnect renames only the link.
-    func accessProblem(for agent: ConnectableAgent, followingLink: Bool) -> AgentConnectorError? {
+    func accessProblem(for agent: ConnectableAgent, path: String, followingLink: Bool,
+                       adding: String) -> AgentConnectorError? {
         guard edition.agentConfigWrites != .always else { return nil }
         let granted = grants.grants
         let folder = agent.folder
-        let path = configPath(for: agent)
         let directory = FolderGrants.canonical(configDirectory(for: agent))
         guard edition.writesAgentConfig(at: directory, grants: granted) else {
             let message = granted.contains { $0.covers(directory, needsWrite: false) }
-                ? "Hoply may only read \(Self.display(directory)). Allow it again so Hoply can add its hooks."
-                : "Allow \(Self.display(directory)) so Hoply can add its hooks to \(Self.display(path))."
+                ? "Hoply may only read \(Self.display(directory)). Allow it again so Hoply can add \(adding)."
+                : "Allow \(Self.display(directory)) so Hoply can add \(adding) to \(Self.display(path))."
             return AgentConnectorError(kind: .needsFolderAccess(folder), path: path, message: message)
         }
         let written = followingLink ? [path, Self.resolvingLinks(path)] : [path]
@@ -218,7 +231,7 @@ public struct AgentConnector: Sendable {
             return AgentConnectorError(
                 kind: .linkOutsideGrant(folder, target: target, allow: allow), path: path,
                 message: "\(Self.display(path)) links to \(Self.display(target)), outside the folders Hoply may "
-                    + "change. Allow \(Self.display(allow)), which holds both, so Hoply can add its hooks.")
+                    + "change. Allow \(Self.display(allow)), which holds both, so Hoply can add \(adding).")
         }
         return nil
     }
@@ -227,16 +240,23 @@ public struct AgentConnector: Sendable {
         _ agent: ConnectableAgent, _ transform: ([String: Any]) throws(SettingsJSONError) -> [String: Any]?
     ) throws(AgentConnectorError) -> ConnectOutcome {
         let path = configPath(for: agent)
-        let original = try Self.read(path)
-        let settings: [String: Any]
-        let edited: [String: Any]?
-        do {
-            settings = try original.map(SettingsJSON.parse) ?? [:]
-            edited = try transform(settings)
-        } catch {
-            throw Self.unreadable(path, error)
+        return try edit(agent, path: path) { original throws(AgentConnectorError) in
+            do throws(SettingsJSONError) {
+                return try transform(original.map(SettingsJSON.parse) ?? [:]).map(SettingsJSON.encode)
+            } catch {
+                throw Self.unreadable(path, error)
+            }
         }
-        guard let edited else { return ConnectOutcome(agent: agent, path: path, changed: false) }
+    }
+
+    // A nil from `transform` means nothing to change: no write, no backup.
+    func edit(
+        _ agent: ConnectableAgent, path: String, _ transform: (Data?) throws(AgentConnectorError) -> Data?
+    ) throws(AgentConnectorError) -> ConnectOutcome {
+        let original = try Self.read(path)
+        guard let edited = try transform(original) else {
+            return ConnectOutcome(agent: agent, path: path, changed: false)
+        }
         try Self.createDirectory(configDirectory(for: agent))
         let target = Self.resolvingLinks(path)
         let permissions = Self.permissions(of: target) ?? 0o600
@@ -244,7 +264,7 @@ public struct AgentConnector: Sendable {
         if let original {
             backup = try Self.writeBackup(original, of: path, stamp: stamp(), permissions: permissions)
         }
-        try Self.writeAtomically(SettingsJSON.encode(edited), to: target, permissions: permissions)
+        try Self.writeAtomically(edited, to: target, permissions: permissions)
         return ConnectOutcome(agent: agent, path: path, changed: true, backupPath: backup)
     }
 

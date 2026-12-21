@@ -17,6 +17,26 @@ extension PreviewData {
             detail: "The previous file was backed up to ~/.claude/settings.json.hoply-backup-20261110142233.")]
     }
 
+    static let mcpStatuses: [ConnectableAgent: MCPStatus] = [
+        .claudeCode: .registered, .copilotCLI: .notInstalled, .codexCLI: .notRegistered,
+        .antigravityCLI: .notRegistered,
+    ]
+
+    static let mcpToUpdate: [ConnectableAgent: MCPStatus] = [
+        .claudeCode: .outdated, .copilotCLI: .notRegistered, .codexCLI: .notRegistered, .antigravityCLI: .outdated,
+    ]
+
+    static var mcpToUpdateNotices: [ConnectableAgent: AgentConnections.Notice] {
+        [.codexCLI: AgentConnections.Notice(
+            text: "~/.codex/config.toml sets mcp_servers as an inline table. Add the hoply server by hand.",
+            isError: true)]
+    }
+
+    static let mcpUnreadable: [ConnectableAgent: MCPStatus] = [
+        .claudeCode: .registered, .copilotCLI: .foreign("https://mcp.example.com/mcp"), .codexCLI: .notInstalled,
+        .antigravityCLI: .notInstalled,
+    ]
+
     static let connectionsToUpdate: [ConnectableAgent: ConnectionStatus] = [
         .claudeCode: .outdated, .copilotCLI: .notConnected, .codexCLI: .connected, .antigravityCLI: .connected,
     ]
@@ -89,6 +109,14 @@ extension PreviewData {
     static let storeConnectedStatuses: [ConnectableAgent: ConnectionStatus] = [
         .claudeCode: .connected, .codexCLI: .connected, .copilotCLI: .connected, .antigravityCLI: .connected,
     ]
+
+    static let storeMCPStatuses: [ConnectableAgent: MCPStatus] = [
+        .claudeCode: .unknown, .codexCLI: .registered, .copilotCLI: .registered, .antigravityCLI: .registered,
+    ]
+
+    static var storeMCPCommands: [ConnectableAgent: String] {
+        [.claudeCode: MCPRegistration(port: settings.port).claudeAddCommand]
+    }
 
     static var storeConnectedAccess: [AgentFolder: FolderAccess] {
         [.claude: .granted(home), .codex: .granted(home), .copilot: .granted(home), .gemini: .granted(home)]

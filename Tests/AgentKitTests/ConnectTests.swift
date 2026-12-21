@@ -46,6 +46,11 @@ final class ConnectHooksTests: XCTestCase {
         assertSame(hooks.hook(for: "StopFailure"), ["type": "command", "command": hooks.hookCommand, "timeout": 5])
         assertSame(hooks.hook(for: "PermissionRequest"),
                    ["type": "command", "command": hooks.approveCommand, "timeout": 600])
+        XCTAssertEqual(hooks.preToolCommand,
+                       #"curl -sf -m 2 -H 'Expect:' -H 'Content-Type: application/json' -H "X-Hoply-Pid: $PPID" --data-binary @- http://127.0.0.1:4318/hooks/claude-code || true # hoply"#)
+        assertSame(hooks.hook(for: "PreToolUse"), ["type": "command", "command": hooks.preToolCommand, "timeout": 5])
+        XCTAssertEqual(CopilotCLIHooks(port: 4318).command(for: "preToolUse"),
+                       #"curl -sf -m 2 -H 'Expect:' -H 'Content-Type: application/json' -H "X-Hoply-Pid: $PPID" --data-binary @- http://127.0.0.1:4318/hooks/copilot-cli/preToolUse || true"#)
         XCTAssertEqual(CopilotCLIHooks(port: 4318).command(for: "sessionStart"),
                        #"curl -s -m 2 -o /dev/null -H 'Expect:' -H 'Content-Type: application/json' -H "X-Hoply-Pid: $PPID" --data-binary @- http://127.0.0.1:4318/hooks/copilot-cli/sessionStart || true"#)
         XCTAssertEqual(CopilotCLIHooks(port: 4318).command(for: "agentStop"),
@@ -59,6 +64,7 @@ final class ConnectHooksTests: XCTestCase {
         XCTAssertEqual(copilot.command(for: "agentStop"), copilot.replyCommand)
         for event in CopilotCLIHooks.events where event != "agentStop" {
             assertSame(copilot.hook(for: event), ["type": "command", "bash": copilot.command(for: event)])
+            guard event != "preToolUse" else { continue }
             XCTAssertTrue(copilot.command(for: event).contains("curl -s -m 2 -o /dev/null "), event)
         }
         XCTAssertTrue(ClaudeCodeHooks(port: 5000).hookCommand.contains(" http://127.0.0.1:5000/hooks/claude-code "))

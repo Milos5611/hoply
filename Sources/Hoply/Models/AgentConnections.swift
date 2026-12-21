@@ -15,6 +15,43 @@ final class AgentConnections {
         var text: String
         var detail: String?
         var isError = false
+        var command: String?
+    }
+
+    // Connect and Disconnect do two things per agent, the hooks and the MCP server, and either can fail alone.
+    struct Attempt: Sendable {
+        var hooks: Result<ConnectOutcome, AgentConnectorError>?
+        var mcp: Result<MCPOutcome, AgentConnectorError>?
+
+        var errors: [AgentConnectorError] {
+            var errors: [AgentConnectorError] = []
+            if case .failure(let error)? = hooks { errors.append(error) }
+            if case .failure(let error)? = mcp { errors.append(error) }
+            return errors
+        }
+
+        var changedHooks: ConnectOutcome? {
+            if case .success(let outcome)? = hooks, outcome.changed { return outcome }
+            return nil
+        }
+
+        var changedMCP: MCPOutcome? {
+            guard case .success(let outcome)? = mcp else { return nil }
+            switch outcome.change {
+            case .added, .updated, .removed: return outcome
+            case .unchanged, .leftForeign, .manual: return nil
+            }
+        }
+
+        var changed: Bool { changedHooks != nil || changedMCP != nil }
+
+        // A retry reads "nothing to change" for the half the first try already did; its notice must not be lost.
+        func retried(_ newer: Attempt) -> Attempt {
+            var result = newer
+            if changedHooks != nil, newer.changedHooks == nil, case .success? = newer.hooks { result.hooks = hooks }
+            if changedMCP != nil, newer.changedMCP == nil, case .success? = newer.mcp { result.mcp = mcp }
+            return result
+        }
     }
 
     private struct Reading: Sendable {
@@ -22,6 +59,9 @@ final class AgentConnections {
         var access: [AgentFolder: FolderAccess] = [:]
         var problems: [ConnectableAgent: AgentConnectorError.Kind] = [:]
         var claudeHooksTwice = false
+        var mcpStatuses: [ConnectableAgent: MCPStatus] = [:]
+        var mcpCommands: [ConnectableAgent: String] = [:]
+        var mcpAsking: Set<ConnectableAgent> = []
     }
 
     static let dismissedKey = "HoplyAgentsNudgeDismissed"
@@ -31,6 +71,11 @@ final class AgentConnections {
     private(set) var access: [AgentFolder: FolderAccess] = [:]
     private(set) var problems: [ConnectableAgent: AgentConnectorError.Kind] = [:]
     private(set) var claudeHooksTwice = false
+    // Kept apart from `statuses`: budget enforcement and Away mode read the hooks alone.
+    private(set) var mcpStatuses: [ConnectableAgent: MCPStatus] = [:]
+    private(set) var mcpCommands: [ConnectableAgent: String] = [:]
+    private(set) var mcpAsking: Set<ConnectableAgent> = []
+    private(set) var mcpNotices: [ConnectableAgent: Notice] = [:]
     private(set) var running: ConnectableAgent?
     private(set) var isBusy = false
     private(set) var notices: [ConnectableAgent: Notice] = [:]
@@ -39,6 +84,7 @@ final class AgentConnections {
     private(set) var folderCardDismissed: String?
 
     @ObservationIgnored var settings: () -> AppSettings = { AppSettings() }
+    @ObservationIgnored var onStatusesChanged: (() -> Void)?
     @ObservationIgnored private let isLive: Bool
     @ObservationIgnored private var epoch = 0
 
@@ -146,13 +192,17 @@ final class AgentConnections {
 
     func settingsChanged() {
         notices = [:]
+        mcpNotices = [:]
         refresh()
     }
 
     func begin(_ agents: [ConnectableAgent]) -> Bool {
         guard isLive, !isBusy, running == nil else { return false }
         isBusy = true
-        for agent in agents { notices[agent] = nil }
+        for agent in agents {
+            notices[agent] = nil
+            mcpNotices[agent] = nil
+        }
         return true
     }
 
@@ -169,21 +219,30 @@ final class AgentConnections {
         }.value
     }
 
-    func attempt(_ agent: ConnectableAgent, connecting: Bool) async -> Result<ConnectOutcome, AgentConnectorError> {
+    // Off the main actor: registering Claude Code's MCP server runs `claude`, which can take a while.
+    func attempt(_ agent: ConnectableAgent, connecting: Bool, mcpOnly: Bool) async -> Attempt {
         running = agent
         defer { running = nil }
         let connector = connector
-        return await Task.detached { () -> Result<ConnectOutcome, AgentConnectorError> in
-            do throws(AgentConnectorError) {
-                return .success(connecting ? try connector.connect(agent) : try connector.disconnect(agent))
-            } catch {
-                return .failure(error)
+        return await Task.detached { () -> Attempt in
+            guard mcpOnly else {
+                let setUp = connector.setUp(agent, connecting: connecting)
+                return Attempt(hooks: setUp.hooks, mcp: setUp.mcp)
             }
+            return Attempt(mcp: Result { () throws(AgentConnectorError) in
+                connecting ? try connector.connectMCP(agent) : try connector.disconnectMCP(agent)
+            })
         }.value
     }
 
-    func finish(_ agent: ConnectableAgent, _ result: Result<ConnectOutcome, AgentConnectorError>, connecting: Bool) {
-        notices[agent] = Self.notice(for: result, agent: agent, connecting: connecting)
+    func finish(_ agent: ConnectableAgent, _ attempt: Attempt, connecting: Bool) {
+        var found = Self.notices(for: attempt, agent: agent, connecting: connecting)
+        // A note left by the folder panel (a wrong pick) says more than the error that opened it.
+        if let picked = notices[agent] {
+            if found.mcp?.isError == true { found.mcp = picked } else { found.hooks = picked }
+        }
+        notices[agent] = found.hooks
+        mcpNotices[agent] = found.mcp
     }
 
     // A read that started before a write (or before a folder or port change) must not overwrite a newer one.
@@ -195,10 +254,20 @@ final class AgentConnections {
         let settings = settings()
         let found = await Task.detached { Self.read(connector, settings: settings) }.value
         guard started == epoch else { return }
-        if found.statuses != statuses { statuses = found.statuses }
+        if found.statuses != statuses {
+            statuses = found.statuses
+            onStatusesChanged?()
+        }
         if found.access != access { access = found.access }
         if found.problems != problems { problems = found.problems }
         if found.claudeHooksTwice != claudeHooksTwice { claudeHooksTwice = found.claudeHooksTwice }
+        if found.mcpStatuses != mcpStatuses { mcpStatuses = found.mcpStatuses }
+        // The user ran the command a notice asked for.
+        for (agent, notice) in mcpNotices where notice.command != nil && found.mcpStatuses[agent] == .notRegistered {
+            mcpNotices[agent] = nil
+        }
+        if found.mcpCommands != mcpCommands { mcpCommands = found.mcpCommands }
+        if found.mcpAsking != mcpAsking { mcpAsking = found.mcpAsking }
     }
 
     // Sandboxed, reading an ungranted folder is a denial: status comes only from folders Hoply may read, and a
@@ -209,10 +278,22 @@ final class AgentConnections {
             let access = reading.access[agent.folder] ?? .notNeeded
             guard access.allowsReading || !connector.isInstalled(agent) else { continue }
             reading.statuses[agent] = connector.status(of: agent)
+            reading.mcpStatuses[agent] = connector.mcpStatus(of: agent)
+        }
+        for agent in ConnectableAgent.allCases {
+            guard var command = connector.manualMCPCommand(for: agent) else { continue }
+            // `claude mcp add` refuses a name that exists, so an old port is removed first.
+            if reading.mcpStatuses[agent] == .outdated {
+                command = connector.mcpRegistration.claudeRemoveCommand + " && " + command
+            }
+            reading.mcpCommands[agent] = command
         }
         guard connector.edition.needsFolderGrants else { return reading }
         for agent in ConnectableAgent.allCases where reading.statuses[agent] != .notInstalled {
             reading.problems[agent] = connector.accessProblem(for: agent)?.kind
+            if reading.statuses[agent] != nil, connector.mcpAccessProblem(for: agent) != nil {
+                reading.mcpAsking.insert(agent)
+            }
         }
         if reading.access[.claude]?.allowsReading == true,
            let data = try? Data(contentsOf: URL(fileURLWithPath: connector.claudeSettingsPath)),
@@ -222,23 +303,44 @@ final class AgentConnections {
         return reading
     }
 
-    private static func notice(for result: Result<ConnectOutcome, AgentConnectorError>, agent: ConnectableAgent,
-                               connecting: Bool) -> Notice? {
-        switch result {
-        case .failure(let error):
-            return Notice(text: error.message, isError: true)
-        case .success(let outcome):
-            guard outcome.changed else { return nil }
-            let detail = outcome.backupPath.map { "The previous file was backed up to \(Format.path($0))." }
-                ?? outcome.renamedPath.map { "The hooks file was renamed to \(Format.path($0))." }
-            let verb = connecting ? "load" : "drop"
-            // Codex runs a hook only after the user has reviewed and trusted it.
-            if agent == .codexCLI, connecting {
-                return Notice(text: "Run /hooks in Codex and trust Hoply's hooks, then restart running sessions.",
-                              detail: detail)
+    private static func notices(for attempt: Attempt, agent: ConnectableAgent,
+                                connecting: Bool) -> (hooks: Notice?, mcp: Notice?) {
+        var mcp: Notice?
+        switch attempt.mcp {
+        case .failure(let error)?:
+            mcp = Notice(text: error.message, isError: true)
+        case .success(let outcome)?:
+            if case .leftForeign = outcome.change {
+                mcp = Notice(text: "The server named hoply in \(Format.path(outcome.path)) isn't Hoply's, so it was left alone.")
             }
-            return Notice(text: "Restart running \(agent.displayName) sessions to \(verb) the hooks.", detail: detail)
+            // On connect the card's line shows the command for as long as the server isn't registered.
+            if case .manual(let command) = outcome.change, !connecting {
+                mcp = Notice(text: "Hoply can't remove the MCP server here. If you added it, run:", command: command)
+            }
+        case nil:
+            break
         }
+        if case .failure(let error)? = attempt.hooks {
+            let other = attempt.changedMCP.map { restartNotice(agent, hooks: nil, mcp: $0, connecting: connecting) }
+            return (Notice(text: error.message, isError: true), mcp ?? other)
+        }
+        guard attempt.changed else { return (nil, mcp) }
+        return (restartNotice(agent, hooks: attempt.changedHooks, mcp: attempt.changedMCP, connecting: connecting), mcp)
+    }
+
+    private static func restartNotice(_ agent: ConnectableAgent, hooks: ConnectOutcome?, mcp: MCPOutcome?,
+                                      connecting: Bool) -> Notice {
+        let detail = hooks?.backupPath.map { "The previous file was backed up to \(Format.path($0))." }
+            ?? hooks?.renamedPath.map { "The hooks file was renamed to \(Format.path($0))." }
+            ?? mcp?.backupPath.map { "The previous file was backed up to \(Format.path($0))." }
+        // Codex runs a hook only after the user has reviewed and trusted it.
+        if agent == .codexCLI, connecting, hooks != nil {
+            return Notice(text: "Run /hooks in Codex and trust Hoply's hooks, then restart running sessions.",
+                          detail: detail)
+        }
+        let what = hooks == nil ? "the MCP server" : mcp == nil ? "the hooks" : "the hooks and MCP server"
+        let verb = connecting ? "load" : "drop"
+        return Notice(text: "Restart running \(agent.displayName) sessions to \(verb) \(what).", detail: detail)
     }
 
     func show(statuses: [ConnectableAgent: ConnectionStatus], notices: [ConnectableAgent: Notice] = [:],
@@ -246,6 +348,13 @@ final class AgentConnections {
         self.statuses = statuses
         self.notices = notices
         self.running = running
+    }
+
+    func show(mcp statuses: [ConnectableAgent: MCPStatus], commands: [ConnectableAgent: String] = [:],
+              notices: [ConnectableAgent: Notice] = [:]) {
+        mcpStatuses = statuses
+        mcpCommands = commands
+        mcpNotices = notices
     }
 
     func show(access: [AgentFolder: FolderAccess], notices: [AgentFolder: Notice] = [:],
