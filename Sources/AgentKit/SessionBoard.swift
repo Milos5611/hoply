@@ -49,7 +49,9 @@ public struct SessionBoard: Sendable {
         if subagent == nil, let cwd = event.cwd, !cwd.isEmpty { session.cwd = cwd }
         if subagent == nil, let model = event.model, !model.isEmpty { session.model = model }
         if event.fromHook { session.hasLiveState = true }
-        if let subagent, session.state != .ended {
+        // Claude Code's internal agents send `agent_id` with no type, on any hook: they never add a row.
+        if let subagent, session.state != .ended,
+           event.agentType?.isEmpty == false || session.subagents.contains(where: { $0.id == subagent }) {
             Self.touch(&session, subagent: subagent, type: event.agentType, at: event.time)
         }
 
@@ -159,7 +161,6 @@ public struct SessionBoard: Sendable {
         }
     }
 
-    // `SubagentStop` also fires for Claude Code's internal agents (no type, never started): not subagents.
     private static func stop(_ session: inout AgentSession, subagent id: String, type: String?, at time: Date) {
         if session.subagents.contains(where: { $0.id == id }) {
             touch(&session, subagent: id, type: type, at: time)

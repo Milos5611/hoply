@@ -121,6 +121,29 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(restored, before)
     }
 
+    func testAModelTheTableGainsPricesItsStoredRowsWhenTheStoreOpens() async throws {
+        let directory = try TempDirectory()
+        var older = PricingTable.bundled().models
+        older["claude-opus-5-6"] = nil
+        older["claude-sonnet-5-6"] = nil
+        let (store, reader) = try open(directory, pricing: PricingTable(models: older))
+        try await store.apply(LedgerBatch(usage: [call("cc:a:1", model: "claude-opus-5-6"),
+                                                  call("cc:b:2", model: "claude-sonnet-5-6")],
+                                          sessions: [session()]))
+        var totals = try await totals(reader)
+        XCTAssertTrue(totals.hasUnpriced)
+        XCTAssertEqual(totals.costUSD, 0)
+
+        _ = try Store(path: directory.path("hoply.sqlite"), pricing: .bundled(), resolver: resolver)
+        totals = try await self.totals(reader)
+        XCTAssertFalse(totals.hasUnpriced)
+        let expected = ["claude-opus-5-6", "claude-sonnet-5-6"].compactMap {
+            PricingTable.bundled().price(model: $0, tokens: call("x").tokens, speed: "standard").costUSD
+        }
+        XCTAssertEqual(expected.count, 2)
+        XCTAssertEqual(totals.costUSD, expected.reduce(0, +), accuracy: 1e-12)
+    }
+
     func testUnpricedAndLocalCalls() async throws {
         let (store, reader) = try open(try TempDirectory())
         try await store.apply(LedgerBatch(usage: [call("cc:a:1"), call("cc:b:2", model: "claude-opus-4-5"),

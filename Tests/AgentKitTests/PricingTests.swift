@@ -13,7 +13,7 @@ final class PricingTests: XCTestCase {
         XCTAssertEqual(table.match("claude-opus-4-7@20260301")?.id, "claude-opus-4-7")
         XCTAssertEqual(table.match("Claude-Sonnet-5-5")?.id, "claude-sonnet-5-5")
         XCTAssertEqual(table.match("claude-sonnet-5-5-thinking")?.id, "claude-sonnet-5-5", "longest prefix wins")
-        XCTAssertNil(table.match("claude-opus-5-6"), "a newer minor version must not price as claude-opus-5")
+        XCTAssertNil(table.match("claude-opus-5-7"), "a newer minor version must not price as claude-opus-5")
         XCTAssertNil(table.match("claude-opus-4-5"))
         XCTAssertNil(table.match("gpt-9"))
         XCTAssertNil(table.match("gpt-5.6"), "a model family without its tier is not priced as gpt-5")
@@ -125,6 +125,16 @@ final class PricingTests: XCTestCase {
             .costUSD ?? 0, 0.1, accuracy: 1e-9)
     }
 
+    func testOpusAndSonnet56AreBundledAtTheirListPrice() {
+        XCTAssertEqual(table.match("claude-opus-5-6[1m]")?.price.standardRates,
+                       ModelPrice.Rates(input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8))
+        XCTAssertEqual(table.match("claude-opus-5-6")?.price.rates(promptTokens: 0, fast: true),
+                       ModelPrice.Rates(input: 8, output: 40, cacheRead: 0.4, cacheWrite5m: 10, cacheWrite1h: 16))
+        XCTAssertEqual(table.match("claude-sonnet-5-6-20261201")?.price.standardRates,
+                       ModelPrice.Rates(input: 2, output: 10, cacheRead: 0.1, cacheWrite5m: 2.5, cacheWrite1h: 4))
+        XCTAssertNil(table.match("claude-sonnet-5-6")?.price.rates(promptTokens: 0, fast: true))
+    }
+
     func testReferenceModelResolvesThroughMatchAndAnUnpricedOneIsNeverFree() {
         let tokens = TokenCounts(input: 1_000_000, output: 1_000_000)
         for reference in ["claude-opus-5-5-20260101", "Claude-Opus-5-5[1m]", " claude-opus-5-5 ", "anthropic.claude-opus-5-5"] {
@@ -141,7 +151,7 @@ final class PricingTests: XCTestCase {
         XCTAssertNil(local.apiEquivUSD, "a reference with no price leaves the API equivalent unpriced, never $0")
         XCTAssertTrue(table.referenceModelHasPrice)
         XCTAssertTrue(table.hasPrice(for: "claude-haiku-4-5-20251001"))
-        XCTAssertFalse(table.hasPrice(for: "claude-opus-5-6"))
+        XCTAssertFalse(table.hasPrice(for: "claude-opus-5-7"))
     }
 
     func testCustomPricePricesAnUnknownModelOnlyWhenTheTableHasNone() {
@@ -237,7 +247,7 @@ final class PricingTests: XCTestCase {
     }
 
     func testBundledTableDecodes() {
-        XCTAssertEqual(BundledPricing.document.models.count, 36)
+        XCTAssertEqual(BundledPricing.document.models.count, 38)
         XCTAssertEqual(BundledPricing.document.webSearchPerThousand, 10)
     }
 

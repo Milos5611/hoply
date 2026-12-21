@@ -363,6 +363,71 @@ final class ContextWindowTests: XCTestCase {
     }
 }
 
+final class InternalSubagentRowTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    private let key = SessionKey(source: .claudeCode, id: "abc123")
+    private var board = SessionBoard()
+
+    private func send(_ name: String, at seconds: TimeInterval, changing edit: [String: Any] = [:]) throws {
+        var json = try XCTUnwrap(Fixture.hookPayloads("claude_hooks.json")[name], name)
+        json.merge(edit) { _, new in new }
+        let now = t0.addingTimeInterval(seconds)
+        for event in HookMapper.events(source: .claudeCode, eventName: nil, json: json, now: now) { board.apply(event) }
+    }
+
+    private func session() throws -> AgentSession { try XCTUnwrap(board.sessions[key]) }
+
+    func testAnInternalAgentsStopAddsNoRow() throws {
+        try send("UserPromptSubmit", at: 0)
+        try send("Stop", at: 1)
+        let before = try session()
+        try send("InternalSubagentStop", at: 2, changing: ["cwd": "/elsewhere", "model": "claude-haiku-4-5"])
+        let after = try session()
+        XCTAssertEqual(after.subagents.count, 0)
+        XCTAssertEqual(after.lastEventAt, t0.addingTimeInterval(2))
+        XCTAssertEqual(after.cwd, before.cwd)
+        XCTAssertEqual(after.model, before.model)
+        XCTAssertEqual(after.state, .yourTurn)
+    }
+
+    func testAnUntypedToolHookAddsNoRowAndNeverReopensTheTurn() throws {
+        try send("UserPromptSubmit", at: 0)
+        try send("Stop", at: 1)
+        try send("SubagentPreToolUse", at: 2, changing: ["agent_id": "internal-1", "agent_type": ""])
+        XCTAssertEqual(try session().subagents.count, 0)
+        XCTAssertEqual(try session().workingSubagentCount, 0)
+        XCTAssertEqual(try session().state, .yourTurn)
+        try send("InternalSubagentStop", at: 3)
+        XCTAssertEqual(try session().subagents.count, 0)
+    }
+
+    func testATypedLaterHookStillAddsARealSubagent() throws {
+        try send("SubagentPreToolUse", at: 0)
+        XCTAssertEqual(try session().subagents.map(\.type), ["Explore"])
+        XCTAssertEqual(try session().workingSubagentCount, 1)
+
+        try send("SubagentStop", at: 1, changing: ["agent_id": "agent-unseen"])
+        XCTAssertEqual(try session().subagents.map(\.id), ["agent-abc123", "agent-unseen"])
+        XCTAssertEqual(try session().workingSubagentCount, 1)
+    }
+
+    func testUntypedEventsStillUpdateAndEndAKnownSubagent() throws {
+        try send("SubagentStart", at: 0)
+        try send("SubagentPreToolUse", at: 1, changing: ["agent_type": ""])
+        XCTAssertEqual(try session().subagents.first?.lastEventAt, t0.addingTimeInterval(1))
+        try send("SubagentStop", at: 2, changing: ["agent_type": ""])
+        XCTAssertEqual(try session().subagents.map(\.type), ["Explore"])
+        XCTAssertEqual(try session().subagents.first?.endedAt, t0.addingTimeInterval(2))
+    }
+
+    func testAnUntypedSubagentSeenInItsFileKeepsItsRow() throws {
+        try send("UserPromptSubmit", at: 0)
+        XCTAssertTrue(board.noteSubagents([SubagentActivity(session: key, agentID: "thread-1",
+                                                            time: t0.addingTimeInterval(1), ended: false)]))
+        XCTAssertEqual(try session().workingSubagentCount, 1)
+    }
+}
+
 final class LiveSubagentActivityTests: XCTestCase {
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
     private let key = SessionKey(source: .codexCLI, id: "root")
