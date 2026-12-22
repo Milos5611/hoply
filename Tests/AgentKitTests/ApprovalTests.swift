@@ -314,7 +314,7 @@ final class ApprovalServerTests: XCTestCase {
         await fulfillment(of: [held], timeout: 0.2)
     }
 
-    // Same flags as CLAUDE_APPROVE_HOOK in scripts/install.sh; its stdout is what Claude Code reads.
+    // Same flags as ClaudeCodeHooks.approveCommand; its stdout is what Claude Code reads.
     private static func curlHook(port: UInt16) throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/curl")

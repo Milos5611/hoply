@@ -2,39 +2,6 @@ import AgentKit
 import Foundation
 import UserNotifications
 
-nonisolated enum NotificationTarget: Sendable, Equatable {
-    case session(SessionKey)
-    case limits
-    case spending
-    case localModel
-    case update
-    case panel
-
-    static let kindKey = "kind"
-    static let sourceKey = "source"
-    static let sessionKey = "session"
-
-    init?(userInfo: [AnyHashable: Any]) {
-        guard let raw = userInfo[Self.kindKey] as? String, let kind = NotificationKind(rawValue: raw) else {
-            return nil
-        }
-        switch kind {
-        case .permission, .yourTurn:
-            guard let source = (userInfo[Self.sourceKey] as? String).flatMap(AgentSource.init(rawValue:)),
-                  let id = userInfo[Self.sessionKey] as? String else { return nil }
-            self = .session(SessionKey(source: source, id: id))
-        case .limit:
-            self = .limits
-        case .budget:
-            self = .spending
-        case .localModelOffline:
-            self = .localModel
-        case .update:
-            self = .update
-        }
-    }
-}
-
 /// UNUserNotificationCenter needs a bundle identifier and crashes in a bare `swift run` executable,
 /// so this is a no-op outside the bundled .app.
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {

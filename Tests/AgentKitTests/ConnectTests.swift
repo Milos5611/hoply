@@ -23,7 +23,7 @@ final class ConnectHooksTests: XCTestCase {
             .filter { $0.contains("# hoply") }
     }
 
-    func testCommandsMatchInstallScript() {
+    func testCommandsMatchTheirPinnedText() {
         XCTAssertEqual(hooks.hookCommand,
                        #"curl -s -m 2 -o /dev/null -H 'Expect:' -H 'Content-Type: application/json' -H "X-Hoply-Pid: $PPID" --data-binary @- http://127.0.0.1:4318/hooks/claude-code || true # hoply"#)
         XCTAssertEqual(hooks.approveCommand,
@@ -70,14 +70,14 @@ final class ConnectHooksTests: XCTestCase {
         XCTAssertTrue(ClaudeCodeHooks(port: 5000).hookCommand.contains(" http://127.0.0.1:5000/hooks/claude-code "))
     }
 
-    func testCopilotFileIsByteForByteWhatInstallScriptWrote() throws {
+    func testCopilotFileMatchesItsPinnedOutput() throws {
         XCTAssertEqual(String(decoding: CopilotCLIHooks(port: 4318).fileContents, as: UTF8.self),
-                       try Fixture.text("install_sh_copilot_hooks.json"))
+                       try Fixture.text("connect_copilot_hooks.json"))
     }
 
-    func testClaudeConnectMatchesInstallScript() throws {
+    func testClaudeConnectMatchesItsPinnedOutput() throws {
         let input = try object(#"{"theme":"dark","env":{"MY_VAR":"x","OTEL_LOGS_EXPORT_INTERVAL":"5000"},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done","timeout":3}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo pre"}]}]},"flag":true,"n":5}"#)
-        let expected = try SettingsJSON.parse(Fixture.data("install_sh_claude_settings.json"))
+        let expected = try SettingsJSON.parse(Fixture.data("connect_claude_settings.json"))
         assertSame(try hooks.connect(input), expected)
         XCTAssertEqual(hooks.status(of: expected), .connected)
     }
@@ -131,7 +131,7 @@ final class ConnectHooksTests: XCTestCase {
         assertSame(hooks.disconnect(empty), [String: Any]())
     }
 
-    func testEnvKeyWeAlsoSetIsOverwrittenAndThenRemovedLikeInstallScript() throws {
+    func testEnvKeyWeAlsoSetIsOverwrittenAndThenRemoved() throws {
         let input = try object(#"{"env": {"OTEL_LOGS_EXPORT_INTERVAL": "5000", "OTEL_LOGS_EXPORTER": "console", "KEEP": "1"}}"#)
         let connected = try XCTUnwrap(try hooks.connect(input))
         XCTAssertEqual((connected["env"] as? [String: Any])?["OTEL_LOGS_EXPORT_INTERVAL"] as? String, "2000")
@@ -371,7 +371,7 @@ final class CopilotHooksFileTests: XCTestCase {
             XCTAssertEqual(agentStop["bash"] as? String, hooks.replyCommand)
             XCTAssertTrue(hooks.replyCommand.contains("http://127.0.0.1:\(port)/hooks/copilot-cli/agentStop "))
         }
-        let before = try Fixture.text("install_sh_copilot_hooks.json")
+        let before = try Fixture.text("connect_copilot_hooks.json")
             .replacingOccurrences(of: #"curl -sf -m 1790 -H 'Expect:' -H 'Content-Type: application/json' -H 'X-Hoply-Reply: 1' "#,
                                   with: #"curl -s -m 2 -o /dev/null -H 'Expect:' -H 'Content-Type: application/json' "#)
             .replacingOccurrences(of: "agentStop || true\",\n        \"timeoutSec\": 1800", with: "agentStop || true\"")
