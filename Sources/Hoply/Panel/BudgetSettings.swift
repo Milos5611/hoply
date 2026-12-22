@@ -162,7 +162,8 @@ private struct BudgetEditor: View {
                     }
                 }
                 .labelsHidden()
-                .fixedSize()
+                // Not `fixedSize`: the menu is as wide as its longest project name and would push the panel's edges out.
+                .frame(width: 240)
                 Spacer(minLength: 0)
             }
             LabeledRow("Period") {

@@ -74,15 +74,21 @@ enum Snapshot {
                 try render(PricingSettings().font(.system(size: 12.5)).padding(12).frame(width: 448),
                            model: model, appearance: looks, surface: popover,
                            to: directory.appendingPathComponent("panel-settings-pricing-\(name).png"))
+                var longNames = PreviewData.projectEdits(now: now)
+                longNames.projects.append(ProjectRef(id: 99, root: "\(PreviewData.home)/Project/long",
+                                                     name: "a-client-project-whose-folder-name-is-as-long-as-real-ones-get",
+                                                     kind: .repo))
+                model.projectEdits.show(longNames)
                 try render(BudgetSettings(editing: "budget-hoply").controlSize(.small).font(.system(size: 12.5))
                                .padding(12).frame(width: 448),
                            model: model, appearance: looks, surface: popover,
                            to: directory.appendingPathComponent("panel-settings-budgets-\(name).png"))
-                try render(BudgetSettings(draft: Budget(scope: .agent(.claudeCode), period: .monthly, capUSD: 200,
+                try render(BudgetSettings(draft: Budget(scope: .project(99), period: .monthly, capUSD: 200,
                                                         action: .deny))
                                .controlSize(.small).font(.system(size: 12.5)).padding(12).frame(width: 448),
                            model: model, appearance: looks, surface: popover,
                            to: directory.appendingPathComponent("panel-settings-budgets-add-\(name).png"))
+                model.projectEdits.show(PreviewData.projectEdits(now: now))
                 var typo = PreviewData.settings
                 typo.referenceModel = "claude-sonet-5"
                 var noReference = PreviewData.history(now: now)

@@ -34,12 +34,14 @@ private struct BudgetRow: View {
                 Text(status.title)
                     .fontWeight(.medium)
                     .lineLimit(1)
+                    .truncationMode(.middle)
                 stateLabel
                 Spacer(minLength: 8)
                 Text("\(spent) of \(Format.cost(budget.capUSD))")
                     .font(.system(size: 12.5).monospacedDigit())
                     .fontWeight(.semibold)
                     .foregroundStyle(status.state == .reached ? Color.red : Color.primary)
+                    .fixedSize()
             }
             ShareBar(fraction: status.share, tint: tint)
             HStack(spacing: 6) {
