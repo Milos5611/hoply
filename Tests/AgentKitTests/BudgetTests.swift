@@ -423,7 +423,7 @@ final class BudgetHubTests: XCTestCase {
 
     override func setUp() async throws {
         server = HubServer()
-        port = UInt16.random(in: 49_000...50_999)
+        port = UInt16.random(in: 38_000...39_999)
         let listening = expectation(description: "listening")
         let events = events
         server.onStatus = { status in if case .listening = status { listening.fulfill() } }

@@ -611,7 +611,7 @@ final class MCPHubTests: XCTestCase {
                        onToolCall: (@Sendable (MCPToolCall, @escaping @Sendable (MCPToolResult) -> Void) -> Void)?)
         async throws {
         server = HubServer(version: "1.8.0", toolCallLimit: toolCallLimit)
-        port = UInt16.random(in: 51_000...52_999)
+        port = UInt16.random(in: 40_000...41_999)
         let listening = expectation(description: "listening")
         server.onStatus = { status in if case .listening = status { listening.fulfill() } }
         let box = box
