@@ -451,7 +451,7 @@ struct PricingSettings: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 240)
+                .frame(width: 240, alignment: .leading)
                 Spacer(minLength: 0)
             }
             if warn {
