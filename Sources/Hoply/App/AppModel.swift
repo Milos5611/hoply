@@ -27,6 +27,7 @@ final class AppModel {
     private(set) var isSampleData = false
     private(set) var clock = HoplyClock.live
     var showingSettings = false
+    var budgetDraftRequested = false
     let history = History()
     let budgets: Budgets
     let modelServers: ModelServers
@@ -346,6 +347,11 @@ final class AppModel {
 
     func openSettings() {
         settingsOpener?()
+    }
+
+    func openBudgetDraft() {
+        budgetDraftRequested = true
+        openSettings()
     }
 
     func openPanel() {
@@ -862,6 +868,10 @@ extension AppModel {
         let model = preview(now: now)
         model.isSampleData = true
         return model
+    }
+
+    func showPreview(editors: [Editor]) {
+        self.editors = editors
     }
 
     func showPreview(settings: AppSettings) {

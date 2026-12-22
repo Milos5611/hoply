@@ -12,6 +12,12 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            sections(revealBudgets: { proxy.scrollTo("budgets", anchor: .top) })
+        }
+    }
+
+    private func sections(revealBudgets: @escaping () -> Void) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 AgentSettings()
@@ -39,7 +45,8 @@ struct SettingsView: View {
 
                 NotificationSettings(settings: live)
 
-                BudgetSettings()
+                BudgetSettings(reveal: revealBudgets)
+                    .id("budgets")
 
                 if model.iCloudLink.isAvailable {
                     PhoneSettings()
@@ -66,7 +73,7 @@ struct SettingsView: View {
                                     ForEach(model.editors) { Text($0.name).tag($0.id) }
                                 }
                                 .labelsHidden()
-                                .fixedSize()
+                                .cappedWidth()
                                 Spacer(minLength: 0)
                             }
                             .help("Used by Open in editor on project cards and in the Dashboard.")

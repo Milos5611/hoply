@@ -113,6 +113,7 @@ enum AppStoreShots {
     }
 
     private static func write(_ composition: Composition<some View>, model: AppModel, to file: URL) throws {
+        guard Snapshot.wants(file) else { return }
         let points = NSSize(width: CGFloat(pixelWidth) / composition.scale,
                             height: CGFloat(pixelHeight) / composition.scale)
         let failed = ShotError.render(file.lastPathComponent)

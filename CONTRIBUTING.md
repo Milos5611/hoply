@@ -148,6 +148,7 @@ The app target has no tests, so UI changes are checked with snapshots:
 
 ```bash
 swift run Hoply --snapshot build/snapshots
+swift run Hoply --snapshot build/snapshots --only spending   # only the PNGs with that text in their file name
 ```
 
 It renders sample data (never your real database) to PNGs: the panel (light, dark, full height, settings, full
@@ -325,6 +326,8 @@ README in the same pull request.
   they only signal child processes they start themselves. The test runner has no iCloud entitlement, so the iCloud
   link's tests check that every `CloudLink` call fails as unavailable; its decisions live in AgentKit `Remote/`,
   tested without CloudKit.
+- A test hub's port stays below 49152 (macOS hands out 49152 to 65535 to other programs), and each suite that starts
+  one has its own range.
 - **Fixtures come from real payloads, stripped to the keys the test needs.** No prompt or response text (use `"x"`),
   no tokens or credentials, and no paths or names from your machine. A fixture written by hand rather than captured
   gets a `synthetic_` name prefix, like the ones already there, so nobody mistakes it for a real capture. The

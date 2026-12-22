@@ -129,7 +129,7 @@ struct MergeSuggestionCard: View {
                                 }
                             }
                             .labelsHidden()
-                            .fixedSize()
+                            .cappedWidth()
                             Spacer(minLength: 0)
                         }
                     }

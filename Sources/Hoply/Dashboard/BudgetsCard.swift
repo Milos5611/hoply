@@ -5,7 +5,15 @@ struct BudgetsCard: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if !model.settings.budgets.isEmpty {
+        if model.settings.budgets.isEmpty {
+            HStack(spacing: 10) {
+                Text("A budget caps a project's or agent's API-equivalent spend per day or month.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.secondary)
+                Button("Set a budget") { model.openBudgetDraft() }
+                    .controlSize(.small)
+            }
+        } else {
             let statuses = model.budgets.statuses
             let enforcement = model.budgetEnforcement()
             DashboardCard(title: "Budgets", subtitle: "this Mac · API-equivalent") {

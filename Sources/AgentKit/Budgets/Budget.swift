@@ -30,7 +30,9 @@ public struct Budget: Codable, Equatable, Hashable, Sendable, Identifiable {
 
     public var id: String
     public var name: String
-    public var scope: Scope
+    public var scope: Scope {
+        didSet { if !canDeny { action = .notify } }
+    }
     public var period: Period
     public var capUSD: Double
     public var warnShare: Double

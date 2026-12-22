@@ -21,7 +21,7 @@ struct LocalModelPage: View {
                             ForEach(servers) { Text($0.displayName).tag($0.id) }
                         }
                         .labelsHidden()
-                        .fixedSize()
+                        .toolbarPopUp()
                         .help("The server this page shows")
                     }
                     Picker("Range", selection: Binding(get: { history.localModelRange },

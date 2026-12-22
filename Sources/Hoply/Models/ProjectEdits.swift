@@ -72,6 +72,11 @@ final class ProjectEdits {
 
     // MARK: - Loading
 
+    func loadProjects() async {
+        guard projects.isEmpty, let ledger = history.ledger, let loaded = try? await ledger.projectList() else { return }
+        if projects.isEmpty { projects = loaded }
+    }
+
     func reload(suggestions refresh: Bool = false) {
         guard let ledger = history.ledger else { return }
         generation += 1

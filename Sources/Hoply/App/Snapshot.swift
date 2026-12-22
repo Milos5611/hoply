@@ -5,7 +5,17 @@ import SwiftUI
 enum Snapshot {
     static let referenceDate = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 25, hour: 14, minute: 30))!
 
-    static func render(to directory: URL) {
+    private static var only: String?
+    private static var matched = false
+
+    static func wants(_ file: URL) -> Bool {
+        if let only, !file.lastPathComponent.contains(only) { return false }
+        matched = true
+        return true
+    }
+
+    static func render(to directory: URL, only: String? = nil) -> Bool {
+        self.only = only
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let now = referenceDate
@@ -27,9 +37,15 @@ enum Snapshot {
                 model.showingSettings = true
                 try render(PanelView(), model: model, appearance: looks, surface: popover,
                            to: directory.appendingPathComponent("panel-settings-\(name).png"))
+                let longEditor = Editor(id: "long", name: "Visual Studio Code Insiders (client builds, kept side by side)",
+                                        url: URL(fileURLWithPath: "/Applications/Long.app"))
+                model.showPreview(editors: PreviewData.editors + [longEditor])
+                model.setDefaultEditor(longEditor.id)
                 try render(VStack(spacing: 0) { PanelHeader(); SettingsView() }.frame(width: 448, height: 3_400),
                            model: model, appearance: looks, surface: popover,
                            to: directory.appendingPathComponent("panel-settings-full-\(name).png"))
+                model.showPreview(editors: PreviewData.editors)
+                model.setDefaultEditor("")
                 for (state, statuses, notices, mcp, mcpNotices) in [
                     ("update", PreviewData.connectionsToUpdate, [:], PreviewData.mcpToUpdate,
                      PreviewData.mcpToUpdateNotices),
@@ -173,8 +189,20 @@ enum Snapshot {
                                model: model, appearance: looks,
                                to: directory.appendingPathComponent("dashboard-\(page.rawValue)-\(name).png"))
                 }
+                var noBudget = PreviewData.settings
+                noBudget.budgets = []
+                model.showPreview(settings: noBudget)
+                model.history.show(PreviewData.history(now: now), page: .spending)
+                try render(DashboardView(plainSidebar: true).frame(width: 1180, height: 1_420), model: model,
+                           appearance: looks,
+                           to: directory.appendingPathComponent("dashboard-spending-no-budget-\(name).png"))
+                model.showPreview(settings: PreviewData.settings)
                 for page in [DashboardPage.overview, .spending, .sessions, .projects] {
-                    model.history.show(PreviewData.severalMacsHistory(now: now), page: page)
+                    var macs = PreviewData.severalMacsHistory(now: now)
+                    if page == .overview {
+                        macs.remoteDevices[1].name = "MacBook Air borrowed from the client's loaner pool, number two"
+                    }
+                    model.history.show(macs, page: page)
                     let height: CGFloat = switch page {
                     case .projects: 1_120
                     case .sessions: 900
@@ -250,12 +278,16 @@ enum Snapshot {
                 try render(PanelSections().padding(12).frame(width: 448), model: model, appearance: looks,
                            surface: popover, to: directory.appendingPathComponent("panel-model-servers-several-\(name).png"))
 
+                var longServer = PreviewData.severalServersSettings
+                longServer.modelServers[3].name = "GPU box under the desk in the office, second one for evaluation"
+                model.showPreview(settings: longServer)
                 var ollama = PreviewData.history(now: now)
                 ollama.localModel = PreviewData.ollamaLocalModel(ollama.localModel)
                 model.modelServers.show(states, selected: PreviewData.ollamaServer.id)
                 model.history.show(ollama, page: .localModel)
                 try render(DashboardView(plainSidebar: true).frame(width: 1180, height: 1_500), model: model,
                            appearance: looks, to: directory.appendingPathComponent("dashboard-local-model-ollama-\(name).png"))
+                model.showPreview(settings: PreviewData.severalServersSettings)
 
                 var blocked = PreviewData.history(now: now)
                 blocked.localModel = PreviewData.ollamaLocalModel(blocked.localModel)
@@ -289,10 +321,18 @@ enum Snapshot {
                 try render(DashboardView(plainSidebar: true).frame(width: 1180, height: 1_280), model: model,
                            appearance: looks,
                            to: directory.appendingPathComponent("dashboard-project-unassigned-\(name).png"))
-                model.projectEdits.show(edits)
+                var longCopy = PreviewData.coreStoryCopy
+                longCopy.name = "a-client-project-whose-folder-name-is-as-long-as-real-ones-get-once-a-team-numbers-them"
+                var longMerge = edits
+                longMerge.suggestions = edits.suggestions.map {
+                    MergeSuggestion(id: $0.id, remote: $0.remote, projects: [$0.projects[0], longCopy])
+                }
+                model.projectEdits.show(longMerge)
                 model.history.show(PreviewData.history(now: now), page: .projects)
-                if let suggestion = edits.suggestions.first { model.projectEdits.beginMerge(suggestion) }
-                try render(DashboardView(plainSidebar: true).frame(width: 1180, height: 1_040), model: model,
+                if let suggestion = longMerge.suggestions.first {
+                    model.projectEdits.beginMerge(suggestion, keeping: longCopy)
+                }
+                try render(DashboardView(plainSidebar: true).frame(width: 1180, height: 1_080), model: model,
                            appearance: looks,
                            to: directory.appendingPathComponent("dashboard-projects-merge-\(name).png"))
                 model.projectEdits.show(edits)
@@ -363,10 +403,16 @@ enum Snapshot {
                 try renderStore(to: directory, name: name, appearance: looks, surface: popover, now: now)
             }
             try AppStoreShots.render(to: directory, now: now)
+            if let only, !matched {
+                FileHandle.standardError.write(Data("No snapshot file name contains \"\(only)\"\n".utf8))
+                return false
+            }
             print(directory.path)
         } catch {
             FileHandle.standardError.write(Data("Snapshot failed: \(error)\n".utf8))
+            return false
         }
+        return true
     }
 
     private static func renderStore(to directory: URL, name: String, appearance looks: NSAppearance?, surface popover: Color,
@@ -431,6 +477,7 @@ enum Snapshot {
 
     private static func render(_ view: some View, model: AppModel, appearance: NSAppearance?,
                                surface: Color = Color(nsColor: .windowBackgroundColor), to file: URL) throws {
+        guard wants(file) else { return }
         let host = NSHostingView(rootView: view
             .environment(model)
             .environment(\.clock, model.clock)

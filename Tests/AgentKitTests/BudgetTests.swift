@@ -380,6 +380,20 @@ final class BudgetAlertTests: XCTestCase {
 }
 
 final class BudgetSettingsTests: XCTestCase {
+    func testChangingScopeToAnAgentThatCantDenyResetsDeny() {
+        let denying = Budget(scope: .project(1), period: .daily, capUSD: 10, action: .deny)
+        for source in [AgentSource.codexCLI, .qwenCode] {
+            var budget = denying
+            budget.scope = .agent(source)
+            XCTAssertEqual(budget.action, .notify, source.rawValue)
+            budget.scope = .project(1)
+            XCTAssertEqual(budget.action, .notify, "deny does not come back")
+        }
+        var budget = denying
+        budget.scope = .agent(.claudeCode)
+        XCTAssertEqual(budget.action, .deny)
+    }
+
     func testBudgetsDecodeLeniently() throws {
         let json = """
             {"budgets": [

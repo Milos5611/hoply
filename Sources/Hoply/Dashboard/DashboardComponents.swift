@@ -42,6 +42,26 @@ struct PageHeader<Controls: View>: View {
     }
 }
 
+extension View {
+    func toolbarPopUp() -> some View {
+        modifier(ToolbarPopUp())
+    }
+}
+
+// SwiftUI leaves 6.5 pt beside a pop-up in a glass toolbar capsule, AppKit's own toolbar pop-up 13 pt.
+private struct ToolbarPopUp: ViewModifier {
+    @Environment(\.dashboardStandIn) private var standIn
+
+    func body(content: Content) -> some View {
+        let capped = content.cappedWidth(240)
+        if #available(macOS 26, *), !standIn {
+            capped.padding(.horizontal, 6)
+        } else {
+            capped
+        }
+    }
+}
+
 struct DashboardBackground: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -422,7 +442,7 @@ struct MacFilter: View {
             }
             .pickerStyle(.menu)
             .labelsHidden()
-            .fixedSize()
+            .toolbarPopUp()
             .help("Show usage from all your Macs, or from one")
         }
     }

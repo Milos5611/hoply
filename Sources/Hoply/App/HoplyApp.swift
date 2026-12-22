@@ -37,9 +37,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let arguments = CommandLine.arguments
         if let flag = arguments.firstIndex(of: "--snapshot") {
-            let directory = arguments.indices.contains(flag + 1) ? arguments[flag + 1] : "build/snapshots"
-            Snapshot.render(to: URL(fileURLWithPath: directory))
-            exit(0)
+            let directory = arguments.indices.contains(flag + 1) && !arguments[flag + 1].hasPrefix("--")
+                ? arguments[flag + 1] : "build/snapshots"
+            var only: String?
+            if let option = arguments.firstIndex(of: "--only") {
+                guard arguments.indices.contains(option + 1) else {
+                    FileHandle.standardError.write(Data("--only needs the text to look for in file names\n".utf8))
+                    exit(2)
+                }
+                only = arguments[option + 1]
+            }
+            exit(Snapshot.render(to: URL(fileURLWithPath: directory), only: only) ? 0 : 1)
         }
 
         let model = AppModel()

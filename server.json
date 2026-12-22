@@ -1,0 +1,12 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Milos5611/hoply",
+  "title": "Hoply",
+  "description": "Ask the Hoply Mac app about your coding agents: live sessions, spend, plan limits and budgets.",
+  "websiteUrl": "https://hoply.dev/guide",
+  "repository": {
+    "url": "https://github.com/Milos5611/hoply",
+    "source": "github"
+  },
+  "version": "1.8.1"
+}

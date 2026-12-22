@@ -5,10 +5,12 @@ struct BudgetSettings: View {
     @Environment(AppModel.self) private var model
     @State private var editing: String?
     @State private var draft: Budget?
+    private let reveal: () -> Void
 
-    init(editing: String? = nil, draft: Budget? = nil) {
+    init(editing: String? = nil, draft: Budget? = nil, reveal: @escaping () -> Void = {}) {
         _editing = State(initialValue: editing)
         _draft = State(initialValue: draft)
+        self.reveal = reveal
     }
 
     var body: some View {
@@ -50,6 +52,19 @@ struct BudgetSettings: View {
             }
         }
         .onAppear { model.projectEdits.reload() }
+        .task(id: model.budgetDraftRequested) { await openRequestedDraft() }
+    }
+
+    private func openRequestedDraft() async {
+        guard model.budgetDraftRequested else { return }
+        await model.projectEdits.loadProjects()
+        if draft == nil { startDraft() }
+        // Sections above can still grow while they load and push this card down again, hence the second scroll.
+        for delay in [Duration.milliseconds(50), .milliseconds(400)] {
+            try? await Task.sleep(for: delay)
+            reveal()
+        }
+        model.budgetDraftRequested = false
     }
 
     private func row(_ budget: Budget) -> some View {
@@ -145,10 +160,7 @@ private struct BudgetEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             LabeledRow("Applies to") {
-                Picker("Applies to", selection: Binding(get: { budget.scope }, set: { scope in
-                    budget.scope = scope
-                    if Self.onlyAlerts(scope) { budget.action = .notify }
-                })) {
+                Picker("Applies to", selection: $budget.scope) {
                     let projects = model.projectEdits.projects.filter(\.acceptsLocalSessions)
                         .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
                     if case .project(let id) = budget.scope, !projects.contains(where: { $0.id == id }) {
