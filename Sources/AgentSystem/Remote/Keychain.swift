@@ -10,6 +10,7 @@ public protocol SecretStore: Sendable {
 
 public enum KeychainService {
     public static let modelServer = "com.coolcraftcoders.hoply.model-server"
+    public static let providerAccount = "com.coolcraftcoders.hoply.provider-account"
 }
 
 public struct Keychain: SecretStore {

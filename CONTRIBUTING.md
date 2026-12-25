@@ -275,6 +275,7 @@ Sources/AgentKit/          platform-neutral core
   Pricing/                 price table (bundled as a string literal), cost-state calibration
   Projects/                cwd → project resolver (repo, worktree, folder, home, scratch), session grouping
   ModelServers/            servers, engines, per-engine metric names, detection
+  Accounts/                provider accounts (OpenRouter, DeepSeek): readings, parsing, errors, the refresh rule
   Remote/                  model server endpoints; the iCloud link's records, schema, answer, transcript and history rules (no CloudKit)
   Storage/                 what each agent keeps on disk (areas, sessions per path), the never-deletable list and the Trash guard
   Conversation/            transcript lines → a session's conversation for the iPhone (prompts, replies, one line per tool)
@@ -285,7 +286,8 @@ Sources/AgentSystem/       macOS I/O adapters
   Connect/                 AgentConnector (writes agent config) and the --connect CLI
   Folders/                 the real home folder, security-scoped folder grants (store edition)
   Processes/               a process's cwd through libproc (the OTel `process.pid` fallback)
-  Remote/                  Keychain, model server client, CloudLink (the iCloud link through CloudKit), HistorySync, ConversationReader
+  Remote/                  Keychain, model server and provider account clients, CloudLink (the iCloud link through CloudKit),
+                           HistorySync, ConversationReader
   Power/                   keeps the Mac awake while Away
   Storage/                 the Storage page's scanner (one level at a time, never following links), Move to Trash, the scratch folder grant
   Pricing/ Projects/

@@ -714,7 +714,8 @@ final class ModelServerTests: XCTestCase {
         let table = PricingTable.bundled(localModelPatterns: added)
         XCTAssertTrue(table.isLocal("mistral-7b"))
         XCTAssertFalse(table.isLocal("mistral-7b-instruct"))
-        XCTAssertEqual(table.price(model: "Mistral-7B", tokens: TokenCounts(input: 10, output: 10), speed: nil).costUSD, 0)
+        XCTAssertEqual(table.price(model: "Mistral-7B", tokens: TokenCounts(input: 10, output: 10), speed: nil,
+                                   at: Date()).costUSD, 0)
         XCTAssertNotEqual(PricingTable.bundled(localModelPatterns: patterns).revision, table.revision)
     }
 

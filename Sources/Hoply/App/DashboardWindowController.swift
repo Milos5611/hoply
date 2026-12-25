@@ -19,6 +19,7 @@ final class DashboardWindowController: NSObject, NSWindowDelegate {
         NSApp.activateOverOtherApps()
         model.history.setDashboardVisible(true)
         model.setDashboardOnScreen(true)
+        model.dashboardOpened()
         model.iCloudLink.historyWanted()
     }
 
@@ -38,6 +39,7 @@ final class DashboardWindowController: NSObject, NSWindowDelegate {
 
     func windowDidDeminiaturize(_ notification: Notification) {
         updateOnScreen()
+        model.dashboardOpened()
     }
 
     /// A miniaturized window reports `isVisible == false`, so that can't be a reason to skip the update.

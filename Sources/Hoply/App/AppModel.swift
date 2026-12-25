@@ -31,6 +31,7 @@ final class AppModel {
     let history = History()
     let budgets: Budgets
     let modelServers: ModelServers
+    let providerAccounts: ProviderAccounts
     let palette: Palette
     let hotKey: HotKey
     let projectEdits: ProjectEdits
@@ -98,6 +99,7 @@ final class AppModel {
         notifier = Notifier(enabled: live)
         budgets = Budgets(history: history, live: live)
         modelServers = ModelServers(history: history, live: live)
+        providerAccounts = ProviderAccounts(live: live)
         palette = Palette(live: live)
         hotKey = HotKey(live: live)
         projectEdits = ProjectEdits(history: history)
@@ -811,6 +813,7 @@ final class AppModel {
         guard let sample else { return }
         showingSettings = sample.showingSettings
         self.sample = nil
+        if dashboardOnScreen { dashboardOpened() }
     }
 
     func selectDashboardPage(_ page: DashboardPage) {

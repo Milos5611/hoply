@@ -172,6 +172,16 @@ enum Format {
         return formatter
     }()
 
+    private static let fullDayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("MMM d yyyy")
+        return formatter
+    }()
+
+    static func date(_ date: Date) -> String {
+        fullDayFormatter.string(from: date)
+    }
+
     static func resetTime(_ date: Date?, now: Date) -> String {
         guard let date else { return "" }
         return "Resets \(clock(date, now: now))"

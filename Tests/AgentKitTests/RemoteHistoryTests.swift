@@ -377,10 +377,11 @@ final class RemoteHistoryTests: XCTestCase {
         let pricing = PricingTable.bundled()
         XCTAssertEqual(pricing.contextThresholds, [100_000, 272_000])
         let tokens = TokenCounts(input: 400_000, output: 1_000)
-        let summed = pricing.price(model: "gpt-5.5", tokens: tokens, speed: nil)
-        let perCall = pricing.price(model: "gpt-5.5", tokens: tokens, speed: nil, promptTokens: 100_000)
+        let summed = pricing.price(model: "gpt-5.5", tokens: tokens, speed: nil, at: Date())
+        let perCall = pricing.price(model: "gpt-5.5", tokens: tokens, speed: nil, at: Date(), promptTokens: 100_000)
         XCTAssertEqual(perCall.costUSD ?? 0, (400_000 * 5 + 1_000 * 30) / 1_000_000, accuracy: 1e-9)
         XCTAssertGreaterThan(summed.costUSD ?? 0, perCall.costUSD ?? 0)
-        XCTAssertNil(pricing.price(model: "unknown-model", tokens: tokens, speed: nil, promptTokens: 10).costUSD)
+        XCTAssertNil(pricing.price(model: "unknown-model", tokens: tokens, speed: nil,
+                                   at: Date(), promptTokens: 10).costUSD)
     }
 }

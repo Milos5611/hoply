@@ -45,6 +45,7 @@ struct LimitsPage: View {
                         .padding(.top, 6)
                     LimitWindowGrid(windows: antigravity, spend: data?.windowSpend ?? [:], live: nil, now: now)
                 }
+                ProviderAccountsSection(now: now)
                 if model.settings.claudeLimitsEnabled || !(data?.samples.isEmpty ?? true) {
                     LimitHistoryCard(data: data, now: now)
                 }
@@ -55,6 +56,7 @@ struct LimitsPage: View {
             }
             .padding(24)
         }
+        .onAppear { model.limitsOpened() }
     }
 
     private func claudeWindows(_ data: LimitsData?, now: Date) -> [LimitsProjection] {

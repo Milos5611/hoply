@@ -109,7 +109,8 @@ final class CopilotEventsParserTests: XCTestCase {
         XCTAssertEqual(batch.sessions.first?.cwd, "/Users/dev/Project/demo", "from session.start")
         XCTAssertEqual(ModelName.display("kimi-k3"), "Kimi K3")
 
-        let priced = PricingTable.bundled().price(model: "kimi-k3", tokens: batch.usage[0].tokens, speed: nil)
+        let priced = PricingTable.bundled().price(model: "kimi-k3", tokens: batch.usage[0].tokens, speed: nil,
+                                                  at: batch.usage[0].timestamp)
         XCTAssertNil(priced.costUSD, "an unknown model stays unpriced, never $0")
     }
 

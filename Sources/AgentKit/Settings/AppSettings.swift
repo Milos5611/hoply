@@ -31,6 +31,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var iCloudHistory = true
     public var turnNotificationDelay: Double = 10
     public var budgets: [Budget] = []
+    public var providerAccounts: [ProviderAccount] = []
 
     public static let turnNotificationDelays: [Double] = [0, 10, 30, 60, 120]
 
@@ -91,6 +92,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
         if let entries = container.lenient([LenientElement<Budget>].self, .budgets) {
             var seen: Set<String> = []
             budgets = entries.compactMap(\.value).filter { $0.isValid && seen.insert($0.id).inserted }
+        }
+        if let entries = container.lenient([LenientElement<ProviderAccount>].self, .providerAccounts) {
+            var seen: Set<String> = []
+            providerAccounts = entries.compactMap(\.value).filter { seen.insert($0.id).inserted }
         }
     }
 

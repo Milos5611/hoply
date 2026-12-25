@@ -180,7 +180,7 @@ enum Snapshot {
                     case .projects: 980
                     case .sessions: 900
                     case .spending: 1_760
-                    case .limits: 1_520
+                    case .limits: 1_610
                     case .localModel: 1_560
                     case .storage: 1_280
                     default: 760
@@ -228,8 +228,29 @@ enum Snapshot {
                 model.history.show(empty, page: .limits)
                 try render(DashboardView(plainSidebar: true).frame(width: 1180, height: 760), model: model, appearance: looks,
                            to: directory.appendingPathComponent("dashboard-limits-empty-\(name).png"))
+                model.showPreview(settings: PreviewData.accountsSettings)
+                model.providerAccounts.show(PreviewData.providerAccountStates(now: now))
+                model.history.show(PreviewData.history(now: now), page: .limits)
+                try render(DashboardView(plainSidebar: true).frame(width: 1180, height: 2_600), model: model,
+                           appearance: looks,
+                           to: directory.appendingPathComponent("dashboard-limits-accounts-\(name).png"))
+                try render(ProviderAccountSheet(draft: PreviewData.rejectedAccountDraft), model: model,
+                           appearance: looks,
+                           to: directory.appendingPathComponent("provider-account-rejected-\(name).png"))
+                let account = PreviewData.providerAccounts[1]
+                let accountName = account.displayName(in: PreviewData.providerAccounts)
+                for (state, newName, removing) in [("rename", account.name, false), ("remove", nil, true)] {
+                    try render(ProviderAccountCard(account: account, name: accountName,
+                                                   state: model.providerAccounts.state(of: account.id), now: now,
+                                                   newName: newName, confirmingRemoval: removing)
+                                   .frame(width: 447).padding(16).background(DashboardBackground()),
+                               model: model, appearance: looks,
+                               to: directory.appendingPathComponent("provider-account-\(state)-\(name).png"))
+                }
+                model.providerAccounts.show([:])
+                model.showPreview(settings: disconnected)
                 model.history.show(PreviewData.codexOnlyHistory(now: now), page: .limits)
-                try render(DashboardView(plainSidebar: true).frame(width: 1180, height: 1_080), model: model,
+                try render(DashboardView(plainSidebar: true).frame(width: 1180, height: 1_180), model: model,
                            appearance: looks, to: directory.appendingPathComponent("dashboard-limits-codex-\(name).png"))
                 model.showPreview(settings: PreviewData.settings)
 

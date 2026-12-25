@@ -9,11 +9,12 @@ public enum PricingCalibration {
         public var isOff: Bool
     }
 
-    public static func check(_ state: ClaudeCostState, table: PricingTable, tolerance: Double = 0.02) -> [Row] {
+    public static func check(_ state: ClaudeCostState, table: PricingTable, at date: Date,
+                             tolerance: Double = 0.02) -> [Row] {
         state.models.keys.sorted().compactMap { name -> Row? in
             guard let model = state.models[name], !table.isLocal(name) else { return nil }
             let reported = model.costUSD
-            guard let rates = table.match(name)?.price.rates(promptTokens: 0, fast: false) else {
+            guard let rates = table.match(name)?.price.price(at: date).rates(promptTokens: 0, fast: false) else {
                 return Row(model: name, reportedUSD: reported, computedUSD: nil, relativeError: nil, isOff: reported > 0)
             }
             let searches = Double(model.webSearchRequests) * table.webSearchPerThousand / 1000

@@ -385,7 +385,7 @@ public actor Store {
             project_id = CASE WHEN \(startedEarlier) THEN excluded.project_id
                               ELSE COALESCE(usage.project_id, excluded.project_id) END
         RETURNING id, model, input, output, reasoning, cache_read, cache_write_5m, cache_write_1h, speed,
-                  native_usd, cost_usd, api_equiv_usd, is_local, pricing_rev
+                  native_usd, ts, cost_usd, api_equiv_usd, is_local, pricing_rev
         """
 
     private static let startedEarlier = """
@@ -404,8 +404,8 @@ public actor Store {
             record.speed, record.nativeCost, record.requestMultiplier, record.turnIndex, record.nativeUSD,
         ]) { row in
             (id: row.int64(0), priced: Self.priced(row, pricing: pricing),
-             cost: row.optionalDouble(10), apiEquiv: row.optionalDouble(11), isLocal: row.bool(12),
-             revision: row.optionalText(13), native: !row.isNull(9))
+             cost: row.optionalDouble(11), apiEquiv: row.optionalDouble(12), isLocal: row.bool(13),
+             revision: row.optionalText(14), native: !row.isNull(9))
         }
         guard let stored else { return }
         let priced = stored.priced
@@ -457,7 +457,8 @@ public actor Store {
         }
         let tokens = TokenCounts(input: row.int(2), output: row.int(3), reasoning: row.int(4), cacheRead: row.int(5),
                                  cacheWrite5m: row.int(6), cacheWrite1h: row.int(7))
-        return pricing.price(model: row.optionalText(1), tokens: tokens, speed: row.optionalText(8))
+        return pricing.price(model: row.optionalText(1), tokens: tokens, speed: row.optionalText(8),
+                             at: Date(timeIntervalSince1970: row.double(10)))
     }
 
     private static func reprice(_ db: SQLiteConnection, _ pricing: PricingTable) throws -> Int {
@@ -470,7 +471,8 @@ public actor Store {
         guard stale == true else { return 0 }
         return try db.transaction {
             let rows = try db.query("""
-                SELECT id, model, input, output, reasoning, cache_read, cache_write_5m, cache_write_1h, speed, native_usd
+                SELECT id, model, input, output, reasoning, cache_read, cache_write_5m, cache_write_1h, speed,
+                       native_usd, ts
                 FROM usage WHERE pricing_rev IS NOT ? AND native_usd IS NULL
                 """, [pricing.revision]) { row in (row.int64(0), priced(row, pricing: pricing)) }
             for (id, priced) in rows {

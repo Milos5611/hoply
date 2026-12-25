@@ -84,8 +84,9 @@ final class RealTranscriptsTests: XCTestCase {
                                             reported: reported)))
         }
         var flagged: [String] = []
-        for state in costStates.values {
-            for row in PricingCalibration.check(state, table: table) where row.isOff {
+        for (id, state) in costStates {
+            let summary = try await ledger.reader.session(SessionKey(source: .claudeCode, id: id))
+            for row in PricingCalibration.check(state, table: table, at: summary?.lastAt ?? started) where row.isOff {
                 flagged.append("\(row.model) reported \(row.reportedUSD) computed \(row.computedUSD.map { String($0) } ?? "unpriced")")
             }
         }

@@ -168,6 +168,22 @@ final class SessionInsightStoreTests: XCTestCase {
         XCTAssertNil(ModelEfficiency(model: "x").usdPerMillionTokens)
     }
 
+    func testTheFastPremiumComparesWithTheStandardPriceOfItsTime() async throws {
+        let earlier = ModelPrice.Earlier(until: try XCTUnwrap(Timestamps.parse("2026-12-01T00:00:00Z")),
+                                         price: ModelPrice(input: 5, output: 25,
+                                                           fast: ModelPrice.Fast(input: 10, output: 50)))
+        let pricing = PricingTable(models: ["claude-nova-1": ModelPrice(input: 1, output: 5,
+                                                                       fast: ModelPrice.Fast(input: 2, output: 10),
+                                                                       earlier: [earlier])])
+        let (store, reader) = try open(try TempDirectory(), pricing: pricing)
+        try await store.apply(LedgerBatch(usage: [
+            call("cc:1", at: 0, model: "claude-nova-1", tokens: TokenCounts(input: 1_000_000), speed: "fast"),
+        ]))
+        let models = try await reader.modelEfficiency(in: range, pricing: pricing)
+        XCTAssertEqual(models.first?.fastUSD, 10)
+        XCTAssertEqual(models.first?.fastPremiumUSD, 5)
+    }
+
     func testPriceAsAliasRepricesTheUnpricedModelsRows() async throws {
         let directory = try TempDirectory()
         let ledger = try Ledger(configuration: LedgerConfiguration(databasePath: directory.path("hoply.sqlite"),

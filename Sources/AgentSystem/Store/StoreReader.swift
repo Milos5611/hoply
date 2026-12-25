@@ -445,20 +445,21 @@ public actor StoreReader {
             """, rows.values) { row in ModelEfficiency(model: row.text(0), totals: Self.totals(row, from: 1)) }
         let fast = try db.query("""
             SELECT COALESCE(model, ''), input, output, reasoning, cache_read, cache_write_5m, cache_write_1h,
-                   api_equiv_usd, native_usd, calls, prompt
+                   api_equiv_usd, native_usd, calls, prompt, ts
             FROM (\(rows.sql)) WHERE lower(speed) = 'fast'
             """, rows.values) { row in
             (model: row.text(0),
              tokens: TokenCounts(input: row.int(1), output: row.int(2), reasoning: row.int(3), cacheRead: row.int(4),
                                  cacheWrite5m: row.int(5), cacheWrite1h: row.int(6)),
-             usd: row.optionalDouble(7), native: !row.isNull(8), calls: row.int(9), prompt: row.int(10))
+             usd: row.optionalDouble(7), native: !row.isNull(8), calls: row.int(9), prompt: row.int(10),
+             at: Date(timeIntervalSince1970: row.double(11)))
         }
         for call in fast {
             guard let index = models.firstIndex(where: { $0.model == call.model }) else { continue }
             models[index].fastCalls += call.calls
             models[index].fastUSD += call.usd ?? 0
             if !call.native, let usd = call.usd,
-               let standard = pricing.price(model: call.model, tokens: call.tokens, speed: nil,
+               let standard = pricing.price(model: call.model, tokens: call.tokens, speed: nil, at: call.at,
                                             promptTokens: call.prompt).apiEquivUSD {
                 models[index].fastPremiumUSD += usd - standard
             }

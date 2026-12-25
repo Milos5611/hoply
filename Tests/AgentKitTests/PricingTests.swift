@@ -3,6 +3,7 @@ import XCTest
 
 final class PricingTests: XCTestCase {
     private let table = PricingTable.bundled()
+    private let now = Date(timeIntervalSince1970: 1_794_240_000)
 
     func testModelMatching() {
         XCTAssertEqual(table.match("claude-opus-5-5")?.id, "claude-opus-5-5")
@@ -22,43 +23,45 @@ final class PricingTests: XCTestCase {
     func testClaudeCallPrice() {
         let tokens = TokenCounts(input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000,
                                  cacheWrite5m: 1_000_000, cacheWrite1h: 1_000_000)
-        let opus = table.price(model: "claude-opus-5-5", tokens: tokens, speed: "standard")
+        let opus = table.price(model: "claude-opus-5-5", tokens: tokens, speed: "standard", at: now)
         // 4 + 20 + 0.20 + 5 + 8
         XCTAssertEqual(opus.costUSD ?? 0, 37.2, accuracy: 1e-9)
         XCTAssertEqual(opus.apiEquivUSD, opus.costUSD)
         XCTAssertFalse(opus.isLocal)
 
-        let sonnet46 = table.price(model: "claude-sonnet-4-6", tokens: tokens, speed: nil)
+        let sonnet46 = table.price(model: "claude-sonnet-4-6", tokens: tokens, speed: nil, at: now)
         // 3 + 15 + 0.30 + 3.75 + 6
         XCTAssertEqual(sonnet46.costUSD ?? 0, 28.05, accuracy: 1e-9)
     }
 
     func testFastModeAndLongContextTiers() {
         let tokens = TokenCounts(input: 1_000_000, output: 1_000_000)
-        XCTAssertEqual(table.price(model: "claude-opus-5-5", tokens: tokens, speed: "fast").costUSD ?? 0, 48, accuracy: 1e-9)
-        XCTAssertEqual(table.price(model: "claude-opus-5", tokens: tokens, speed: "fast").costUSD ?? 0, 60, accuracy: 1e-9)
-        XCTAssertNil(table.price(model: "claude-sonnet-5-5", tokens: tokens, speed: "fast").costUSD,
+        XCTAssertEqual(table.price(model: "claude-opus-5-5", tokens: tokens, speed: "fast",
+                                   at: now).costUSD ?? 0, 48, accuracy: 1e-9)
+        XCTAssertEqual(table.price(model: "claude-opus-5", tokens: tokens, speed: "fast",
+                                   at: now).costUSD ?? 0, 60, accuracy: 1e-9)
+        XCTAssertNil(table.price(model: "claude-sonnet-5-5", tokens: tokens, speed: "fast", at: now).costUSD,
                      "fast mode without a known fast price is unpriced, not standard")
 
         let short = TokenCounts(input: 50_000, output: 1_000, cacheRead: 50_000)
-        let shortCost = table.price(model: "claude-haiku-5-5", tokens: short, speed: nil).costUSD ?? 0
+        let shortCost = table.price(model: "claude-haiku-5-5", tokens: short, speed: nil, at: now).costUSD ?? 0
         XCTAssertEqual(shortCost, (50_000 * 0.10 + 1_000 * 0.50 + 50_000 * 0.01) / 1e6, accuracy: 1e-12)
 
         let long = TokenCounts(input: 50_000, output: 1_000, cacheRead: 50_001)
-        let longCost = table.price(model: "claude-haiku-5-5", tokens: long, speed: nil).costUSD ?? 0
+        let longCost = table.price(model: "claude-haiku-5-5", tokens: long, speed: nil, at: now).costUSD ?? 0
         XCTAssertEqual(longCost, (50_000 * 0.50 + 1_000 * 2.50 + 50_001 * 0.05) / 1e6, accuracy: 1e-12)
     }
 
     func testUnknownModelIsUnpricedNotFree() {
-        let priced = table.price(model: "claude-opus-4-5-20251101", tokens: TokenCounts(input: 10, output: 10), speed: nil)
+        let priced = table.price(model: "claude-opus-4-5-20251101", tokens: TokenCounts(input: 10, output: 10), speed: nil, at: now)
         XCTAssertNil(priced.costUSD)
         XCTAssertNil(priced.apiEquivUSD)
-        XCTAssertNil(table.price(model: nil, tokens: TokenCounts(input: 10), speed: nil).costUSD)
+        XCTAssertNil(table.price(model: nil, tokens: TokenCounts(input: 10), speed: nil, at: now).costUSD)
     }
 
     func testLocalModelsAreFreeWithApiEquivalentAtTheReference() {
         let tokens = TokenCounts(input: 1_000_000, output: 1_000_000)
-        let local = table.price(model: "Qwen3.8-Flash-Next", tokens: tokens, speed: nil)
+        let local = table.price(model: "Qwen3.8-Flash-Next", tokens: tokens, speed: nil, at: now)
         XCTAssertTrue(local.isLocal)
         XCTAssertEqual(local.costUSD, 0)
         XCTAssertEqual(local.apiEquivUSD ?? 0, 12, accuracy: 1e-9, "claude-sonnet-5-5: 2 + 10")
@@ -66,7 +69,8 @@ final class PricingTests: XCTestCase {
         let custom = PricingTable.bundled(localModelPatterns: ["llama", " "], referenceModel: "claude-opus-5-5")
         XCTAssertFalse(custom.isLocal("Qwen3.8-Flash-Next"))
         XCTAssertTrue(custom.isLocal("Meta-Llama-4"))
-        XCTAssertEqual(custom.price(model: "meta-llama-4", tokens: tokens, speed: nil).apiEquivUSD ?? 0, 24, accuracy: 1e-9)
+        XCTAssertEqual(custom.price(model: "meta-llama-4", tokens: tokens, speed: nil,
+                                    at: now).apiEquivUSD ?? 0, 24, accuracy: 1e-9)
     }
 
     func testOverridesAndRevision() throws {
@@ -89,17 +93,19 @@ final class PricingTests: XCTestCase {
     func testPriceAsAliasPricesAnUnknownModelAndChangesTheRevision() {
         let tokens = TokenCounts(input: 1_000_000, output: 100_000)
         let plain = PricingTable.bundled()
-        XCTAssertNil(plain.price(model: "claude-opus-4-5-20251101", tokens: tokens, speed: nil).costUSD)
+        XCTAssertNil(plain.price(model: "claude-opus-4-5-20251101", tokens: tokens, speed: nil, at: now).costUSD)
 
         let aliased = PricingTable.bundled(aliases: [" Claude-Opus-4-5 ": "claude-opus-4-6", "gpt-x": "no-such-model",
                                                      "claude-sonnet-5": "claude-sonnet-5", "": "claude-opus-5"])
         XCTAssertEqual(aliased.aliases, ["claude-opus-4-5": "claude-opus-4-6", "gpt-x": "no-such-model"])
         XCTAssertEqual(aliased.match("claude-opus-4-5-20251101")?.id, "claude-opus-4-6", "found by the normalized id")
-        XCTAssertEqual(aliased.price(model: "claude-opus-4-5-20251101", tokens: tokens, speed: nil).costUSD ?? 0, 7.5,
+        XCTAssertEqual(aliased.price(model: "claude-opus-4-5-20251101", tokens: tokens, speed: nil,
+                                     at: now).costUSD ?? 0, 7.5,
                        accuracy: 1e-9)
-        XCTAssertNil(aliased.price(model: "gpt-x", tokens: tokens, speed: nil).costUSD, "an alias to nothing stays unpriced")
-        XCTAssertEqual(aliased.price(model: "claude-sonnet-5", tokens: tokens, speed: nil),
-                       plain.price(model: "claude-sonnet-5", tokens: tokens, speed: nil))
+        XCTAssertNil(aliased.price(model: "gpt-x", tokens: tokens, speed: nil,
+                                   at: now).costUSD, "an alias to nothing stays unpriced")
+        XCTAssertEqual(aliased.price(model: "claude-sonnet-5", tokens: tokens, speed: nil, at: now),
+                       plain.price(model: "claude-sonnet-5", tokens: tokens, speed: nil, at: now))
 
         XCTAssertNotEqual(aliased.revision, plain.revision)
         XCTAssertEqual(PricingTable.bundled(aliases: [:]).revision, plain.revision)
@@ -113,15 +119,18 @@ final class PricingTests: XCTestCase {
         let tokens = TokenCounts(input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000,
                                  cacheWrite5m: 1_000_000, cacheWrite1h: 1_000_000)
         for model in ["claude-fable-5-2", "claude-mythos-5-2", "claude-fable-5-2-20260901", "claude-mythos-5-2[1m]"] {
-            XCTAssertEqual(table.price(model: model, tokens: tokens, speed: "standard").costUSD ?? 0, 74.2, accuracy: 1e-9,
+            XCTAssertEqual(table.price(model: model, tokens: tokens, speed: "standard",
+                                       at: now).costUSD ?? 0, 74.2, accuracy: 1e-9,
                            model)
-            XCTAssertEqual(table.price(model: model, tokens: tokens, speed: "fast").costUSD ?? 0, 16 + 80 + 0.4 + 20 + 32,
+            XCTAssertEqual(table.price(model: model, tokens: tokens, speed: "fast",
+                                       at: now).costUSD ?? 0, 16 + 80 + 0.4 + 20 + 32,
                            accuracy: 1e-9, model)
         }
         XCTAssertEqual(table.match("claude-fable-5-2")?.id, "claude-fable-5-2")
         XCTAssertEqual(table.match("claude-fable-5")?.id, "claude-fable-5", "the older ids keep their own price")
         XCTAssertNil(table.match("claude-fable-5-3"), "a newer minor version is still not priced as an older one")
-        XCTAssertEqual(table.price(model: "claude-sonnet-5-5", tokens: TokenCounts(cacheRead: 1_000_000), speed: nil)
+        XCTAssertEqual(table.price(model: "claude-sonnet-5-5", tokens: TokenCounts(cacheRead: 1_000_000), speed: nil,
+                                   at: now)
             .costUSD ?? 0, 0.1, accuracy: 1e-9)
     }
 
@@ -140,12 +149,13 @@ final class PricingTests: XCTestCase {
         for reference in ["claude-opus-5-5-20260101", "Claude-Opus-5-5[1m]", " claude-opus-5-5 ", "anthropic.claude-opus-5-5"] {
             let custom = PricingTable.bundled(referenceModel: reference)
             XCTAssertTrue(custom.referenceModelHasPrice, reference)
-            XCTAssertEqual(custom.price(model: "qwen3", tokens: tokens, speed: nil).apiEquivUSD ?? 0, 24, accuracy: 1e-9,
+            XCTAssertEqual(custom.price(model: "qwen3", tokens: tokens, speed: nil,
+                                        at: now).apiEquivUSD ?? 0, 24, accuracy: 1e-9,
                            reference)
         }
         let typo = PricingTable.bundled(referenceModel: "claude-sonet-5-5")
         XCTAssertFalse(typo.referenceModelHasPrice)
-        let local = typo.price(model: "qwen3", tokens: tokens, speed: nil)
+        let local = typo.price(model: "qwen3", tokens: tokens, speed: nil, at: now)
         XCTAssertTrue(local.isLocal)
         XCTAssertEqual(local.costUSD, 0)
         XCTAssertNil(local.apiEquivUSD, "a reference with no price leaves the API equivalent unpriced, never $0")
@@ -159,19 +169,21 @@ final class PricingTests: XCTestCase {
         let plain = PricingTable.bundled()
         let custom = PricingTable.bundled(customPrices: [" Claude-Nova-1 ": CustomModelPrice(input: 2, output: 8),
                                                         "claude-opus-5-5": CustomModelPrice(input: 99, output: 99)])
-        XCTAssertNil(plain.price(model: "claude-nova-1-20260101", tokens: tokens, speed: nil).costUSD)
+        XCTAssertNil(plain.price(model: "claude-nova-1-20260101", tokens: tokens, speed: nil, at: now).costUSD)
         let expected = 2 + 0.8 + 0.2 + 2.5
         for speed in [nil, "fast"] {
-            XCTAssertEqual(custom.price(model: "claude-nova-1-20260101", tokens: tokens, speed: speed).costUSD ?? 0, expected,
+            XCTAssertEqual(custom.price(model: "claude-nova-1-20260101", tokens: tokens, speed: speed,
+                                        at: now).costUSD ?? 0, expected,
                            accuracy: 1e-9)
         }
-        XCTAssertEqual(custom.price(model: "claude-nova-1", tokens: tokens, speed: nil).apiEquivUSD ?? 0, expected,
+        XCTAssertEqual(custom.price(model: "claude-nova-1", tokens: tokens, speed: nil,
+                                    at: now).apiEquivUSD ?? 0, expected,
                        accuracy: 1e-9)
         XCTAssertEqual(Set(custom.customPrices.keys), ["claude-nova-1", "claude-opus-5-5"])
-        XCTAssertEqual(custom.price(model: "claude-opus-5-5", tokens: tokens, speed: nil),
-                       plain.price(model: "claude-opus-5-5", tokens: tokens, speed: nil),
+        XCTAssertEqual(custom.price(model: "claude-opus-5-5", tokens: tokens, speed: nil, at: now),
+                       plain.price(model: "claude-opus-5-5", tokens: tokens, speed: nil, at: now),
                        "a price in the table wins over a custom one")
-        XCTAssertNil(custom.price(model: "claude-nova-2", tokens: tokens, speed: nil).costUSD)
+        XCTAssertNil(custom.price(model: "claude-nova-2", tokens: tokens, speed: nil, at: now).costUSD)
         XCTAssertFalse(custom.pricedModelIDs.contains("claude-nova-1"), "custom prices are not in the Price as list")
         XCTAssertTrue(custom.hasPrice(for: "claude-nova-1"))
 
@@ -180,7 +192,8 @@ final class PricingTests: XCTestCase {
         XCTAssertEqual(both.match("claude-nova-1")?.id, "claude-opus-4-6", "an alias that resolves wins over a custom price")
         let dangling = PricingTable.bundled(aliases: ["claude-nova-1": "no-such-model"],
                                             customPrices: ["claude-nova-1": CustomModelPrice(input: 2, output: 8)])
-        XCTAssertEqual(dangling.price(model: "claude-nova-1", tokens: tokens, speed: nil).costUSD ?? 0, expected,
+        XCTAssertEqual(dangling.price(model: "claude-nova-1", tokens: tokens, speed: nil,
+                                      at: now).costUSD ?? 0, expected,
                        accuracy: 1e-9, "an alias to nothing falls through to the custom price")
 
         XCTAssertNotEqual(custom.revision, plain.revision)
@@ -196,18 +209,19 @@ final class PricingTests: XCTestCase {
                                                      "claude-mythos-5-2-20260901": "claude-mythos-5-1"])
         for model in ["claude-mythos-5-2", "claude-mythos-5-2-20260901"] {
             XCTAssertEqual(aliased.match(model)?.id, "claude-mythos-5-2", model)
-            XCTAssertEqual(aliased.price(model: model, tokens: tokens, speed: nil).costUSD ?? 0, 8 + 40 + 0.2,
+            XCTAssertEqual(aliased.price(model: model, tokens: tokens, speed: nil, at: now).costUSD ?? 0, 8 + 40 + 0.2,
                            accuracy: 1e-9, "the table's 8/40, not the alias target's 10/50")
         }
-        XCTAssertEqual(aliased.price(model: "claude-mythos-5-2", tokens: tokens, speed: nil),
-                       plain.price(model: "claude-mythos-5-2", tokens: tokens, speed: nil))
+        XCTAssertEqual(aliased.price(model: "claude-mythos-5-2", tokens: tokens, speed: nil, at: now),
+                       plain.price(model: "claude-mythos-5-2", tokens: tokens, speed: nil, at: now))
         XCTAssertNotEqual(aliased.revision, plain.revision)
 
         let unknown = PricingTable.bundled(aliases: ["claude-mythos-5-3": "claude-mythos-5-1"])
         XCTAssertEqual(unknown.match("claude-mythos-5-3")?.id, "claude-mythos-5-1", "an alias for an unknown model applies")
         let withTyped = PricingTable.bundled(aliases: ["claude-nova-1": "no-such-model"],
                                              customPrices: ["claude-nova-1": CustomModelPrice(input: 2, output: 8)])
-        XCTAssertEqual(withTyped.price(model: "claude-nova-1", tokens: tokens, speed: nil).costUSD ?? 0, 2 + 8 + 0.2,
+        XCTAssertEqual(withTyped.price(model: "claude-nova-1", tokens: tokens, speed: nil,
+                                       at: now).costUSD ?? 0, 2 + 8 + 0.2,
                        accuracy: 1e-9, "an alias to nothing still falls through to the typed price")
     }
 
@@ -229,7 +243,8 @@ final class PricingTests: XCTestCase {
             "claude-nova-1": CustomModelPrice(input: 2, output: 8),
         ])
         XCTAssertEqual(custom.customPricesInTable, ["claude-opus-5-5", "claude-haiku-4-5-20251001"])
-        XCTAssertEqual(custom.price(model: "claude-nova-1", tokens: tokens, speed: nil).costUSD ?? 0, 2.8, accuracy: 1e-9)
+        XCTAssertEqual(custom.price(model: "claude-nova-1", tokens: tokens, speed: nil,
+                                    at: now).costUSD ?? 0, 2.8, accuracy: 1e-9)
         XCTAssertEqual(PricingTable.bundled().customPricesInTable, [])
         let merged = PricingTable.bundled(overrides: PricingTable.Document(models: ["claude-nova-1": ModelPrice(input: 1, output: 1)]),
                                           customPrices: ["claude-nova-1": CustomModelPrice(input: 2, output: 8)])
@@ -255,20 +270,20 @@ final class PricingTests: XCTestCase {
         let table = PricingTable.bundled()
         // The first call of the Codex exec fixture: 13,630 input of which 10,496 cached, 131 output (25 reasoning).
         let call = TokenCounts(input: 3_134, output: 131, reasoning: 25, cacheRead: 10_496)
-        let priced = table.price(model: "gpt-5.6-terra", tokens: call, speed: nil)
+        let priced = table.price(model: "gpt-5.6-terra", tokens: call, speed: nil, at: now)
         let expected = (3_134 * 2.0 + 131 * 12.0 + 10_496 * 0.2) / 1_000_000
         XCTAssertEqual(try XCTUnwrap(priced.costUSD), expected, accuracy: 1e-12)
         XCTAssertEqual(priced.apiEquivUSD, priced.costUSD)
 
         // Above 272K prompt tokens the whole call is billed at 2x input and cache, 1.5x output.
         let long = TokenCounts(input: 100_000, output: 1_000, cacheRead: 200_000)
-        let longCost = try XCTUnwrap(table.price(model: "gpt-6.1-sol", tokens: long, speed: nil).costUSD)
+        let longCost = try XCTUnwrap(table.price(model: "gpt-6.1-sol", tokens: long, speed: nil, at: now).costUSD)
         XCTAssertEqual(longCost, (100_000 * 4.0 + 1_000 * 15.0 + 200_000 * 0.2) / 1_000_000, accuracy: 1e-12)
 
         XCTAssertEqual(table.match("gpt-5.4-mini")?.id, "gpt-5.4-mini")
         XCTAssertEqual(table.match("gpt-5-mini")?.id, "gpt-5-mini")
         XCTAssertEqual(table.match("gpt-5.2-codex")?.id, "gpt-5.2-codex")
-        XCTAssertNil(table.price(model: "codex-mini-latest", tokens: call, speed: nil).costUSD)
+        XCTAssertNil(table.price(model: "codex-mini-latest", tokens: call, speed: nil, at: now).costUSD)
     }
 
     /// A real session (Opus main thread with 1h cache writes plus a Haiku subagent with 5m writes), stripped to
@@ -282,18 +297,19 @@ final class PricingTests: XCTestCase {
 
         var total = 0.0
         for record in batch.usage {
-            total += try XCTUnwrap(table.price(model: record.model, tokens: record.tokens, speed: record.speed).costUSD)
+            total += try XCTUnwrap(table.price(model: record.model, tokens: record.tokens, speed: record.speed,
+                                               at: now).costUSD)
         }
         XCTAssertEqual(total, state.totalCostUSD, accuracy: state.totalCostUSD * 0.02)
 
         var opus = 0.0
         for record in batch.usage where record.model == "claude-opus-5-5" {
-            opus += table.price(model: record.model, tokens: record.tokens, speed: record.speed).costUSD ?? 0
+            opus += table.price(model: record.model, tokens: record.tokens, speed: record.speed, at: now).costUSD ?? 0
         }
         let reportedOpus = try XCTUnwrap(state.models["claude-opus-5-5"]?.costUSD)
         XCTAssertEqual(opus, reportedOpus, accuracy: reportedOpus * 0.02)
 
-        XCTAssertEqual(PricingCalibration.check(state, table: table).filter(\.isOff), [])
+        XCTAssertEqual(PricingCalibration.check(state, table: table, at: now).filter(\.isOff), [])
     }
 
     func testCalibrationAccountsForWebSearchAndUnknownCacheSplit() throws {
@@ -303,13 +319,122 @@ final class PricingTests: XCTestCase {
         guard case .costState(let state)? = ClaudeTranscriptParser.item(from: Data(line.utf8)) else {
             return XCTFail("expected a cost-state")
         }
-        let rows = PricingCalibration.check(state, table: table)
+        let rows = PricingCalibration.check(state, table: table, at: now)
         XCTAssertEqual(rows.map(\.model), ["claude-haiku-5-5", "claude-opus-5-5"], "local models are not calibrated")
         XCTAssertEqual(rows.filter(\.isOff), [])
 
         var wrong = state
         wrong.models["claude-opus-5-5"]?.costUSD = 0.5
-        XCTAssertEqual(PricingCalibration.check(wrong, table: table).filter(\.isOff).map(\.model), ["claude-opus-5-5"])
+        XCTAssertEqual(PricingCalibration.check(wrong, table: table,
+                                                at: now).filter(\.isOff).map(\.model), ["claude-opus-5-5"])
+    }
+}
+
+final class DatedPricingTests: XCTestCase {
+    private let tokens = TokenCounts(input: 1_000_000)
+
+    private func utc(_ text: String) throws -> Date { try XCTUnwrap(Timestamps.parse(text)) }
+
+    private func entry(_ day: String, input: Double, fast: ModelPrice.Fast? = nil,
+                       longContext: ModelPrice.LongContext? = nil) throws -> ModelPrice.Earlier {
+        ModelPrice.Earlier(until: try utc(day + "T00:00:00Z"),
+                           price: ModelPrice(input: input, output: input * 5, longContext: longContext, fast: fast))
+    }
+
+    private func cost(_ table: PricingTable, _ model: String, _ date: String, speed: String? = nil) throws -> Double? {
+        table.price(model: model, tokens: tokens, speed: speed, at: try utc(date), promptTokens: 10).costUSD
+    }
+
+    func testEachCallGetsThePriceOfItsTime() throws {
+        let price = ModelPrice(input: 2, output: 10, earlier: [try entry("2027-03-01", input: 3),
+                                                               try entry("2026-12-01", input: 5)])
+        let table = PricingTable(models: ["claude-nova-1": price])
+        XCTAssertEqual(try cost(table, "claude-nova-1", "2025-01-01T12:00:00Z"), 5)
+        XCTAssertEqual(try cost(table, "claude-nova-1", "2026-11-30T23:59:59Z"), 5)
+        XCTAssertEqual(try cost(table, "claude-nova-1", "2026-12-01T00:00:00Z"), 3, "until is the first day of the next price")
+        XCTAssertEqual(try cost(table, "claude-nova-1", "2027-02-28T23:59:59Z"), 3)
+        XCTAssertEqual(try cost(table, "claude-nova-1", "2027-03-01T00:00:00Z"), 2)
+        XCTAssertEqual(table.match("claude-nova-1")?.price.input, 2, "what the UI shows is the current price")
+    }
+
+    func testAliasLocalReferenceAndFastModeFollowTheDate() throws {
+        let price = ModelPrice(input: 2, output: 10, fast: ModelPrice.Fast(input: 4, output: 20),
+                               earlier: [try entry("2026-12-01", input: 5, fast: ModelPrice.Fast(input: 30, output: 60))])
+        let table = PricingTable(models: ["claude-nova-1": price], referenceModel: "claude-nova-1",
+                                 aliases: ["my-model": "claude-nova-1"])
+        let before = "2026-11-30T23:59:59Z", after = "2026-12-01T00:00:00Z"
+        XCTAssertEqual(try cost(table, "my-model", before), 5)
+        XCTAssertEqual(try cost(table, "my-model", after), 2)
+        XCTAssertEqual(try cost(table, "claude-nova-1", before, speed: "fast"), 30)
+        XCTAssertEqual(try cost(table, "claude-nova-1", after, speed: "fast"), 4)
+        for (date, expected) in [(before, 5.0), (after, 2.0)] {
+            let local = table.price(model: "qwen3", tokens: tokens, speed: nil, at: try utc(date), promptTokens: 10)
+            XCTAssertEqual(local.costUSD, 0)
+            XCTAssertEqual(local.apiEquivUSD, expected, date)
+        }
+    }
+
+    func testAnEarlierPriceInheritsNothingAndItsLongContextTierIsAThreshold() throws {
+        let tier = ModelPrice.LongContext(above: 50_000, input: 10, output: 50)
+        let price = ModelPrice(input: 2, output: 10, cacheRead: 0.01,
+                               longContext: ModelPrice.LongContext(above: 200_000, input: 4, output: 20),
+                               earlier: [try entry("2026-12-01", input: 5, longContext: tier)])
+        let table = PricingTable(models: ["claude-nova-1": price])
+        XCTAssertEqual(table.contextThresholds, [50_000, 200_000])
+        let date = try utc("2026-11-01T00:00:00Z")
+        let read = table.price(model: "claude-nova-1", tokens: TokenCounts(cacheRead: 1_000_000), speed: nil, at: date,
+                               promptTokens: 10)
+        XCTAssertEqual(read.costUSD, 0.5, "a missing cacheRead is 0.1x of that entry's input")
+        XCTAssertEqual(table.price(model: "claude-nova-1", tokens: tokens, speed: nil, at: date,
+                                   promptTokens: 60_000).costUSD, 10)
+        XCTAssertNil(table.price(model: "claude-nova-1", tokens: tokens, speed: "fast", at: date).costUSD)
+    }
+
+    func testEarlierPricesDecodeLeniently() throws {
+        let json = #"""
+            { "models": {
+              "claude-nova-1": { "input": 2, "output": 10, "earlier": [
+                { "until": "2026-13-01", "input": 9, "output": 9 },
+                { "until": "soon", "input": 9, "output": 9 },
+                { "input": 9, "output": 9 },
+                { "until": "2027-06-01", "input": "nine", "output": 9 },
+                "text",
+                null,
+                { "until": "2026-12-01", "input": 5, "output": 25, "earlier": [{ "until": "2020-01-01", "input": 1, "output": 1 }] }
+              ] },
+              "claude-nova-2": { "input": 3, "output": 15, "earlier": "none" }
+            } }
+            """#
+        let document = try PricingTable.Document.decode(Data(json.utf8))
+        XCTAssertEqual(document.models["claude-nova-1"]?.earlier, [try entry("2026-12-01", input: 5)])
+        XCTAssertEqual(document.models["claude-nova-1"]?.input, 2)
+        XCTAssertEqual(document.models["claude-nova-2"], ModelPrice(input: 3, output: 15))
+        let encoded = try JSONEncoder().encode(document)
+        XCTAssertEqual(try PricingTable.Document.decode(encoded), document)
+    }
+
+    func testAnOverrideReplacesEarlierPricesToo() throws {
+        var models = PricingTable.bundled().models
+        models["claude-opus-5-5"] = ModelPrice(input: 4, output: 20, earlier: [try entry("2026-12-01", input: 5)])
+        let overrides = PricingTable.Document(models: ["claude-opus-5-5": ModelPrice(input: 3, output: 15)])
+        XCTAssertNil(PricingTable.bundled(overrides: overrides).match("claude-opus-5-5")?.price.earlier)
+    }
+
+    func testTheRevisionOfATableWithoutEarlierPricesStaysWhatItWas() throws {
+        let fixed = PricingTable(models: [
+            "pin-model": ModelPrice(input: 4, output: 20, cacheRead: 0.2,
+                                    longContext: ModelPrice.LongContext(above: 100_000, input: 8, output: 30),
+                                    fast: ModelPrice.Fast(input: 8, output: 40)),
+            "pin-plain": ModelPrice(input: 1, output: 5),
+        ])
+        // Computed before earlier prices existed: a different value re-prices every ledger on update.
+        XCTAssertEqual(fixed.revision, "f98b139737cca32d")
+        let encoded = try JSONEncoder().encode(PricingTable.Document(models: PricingTable.bundled().models))
+        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("earlier"))
+
+        let dated = ModelPrice(input: 1, output: 5, earlier: [try entry("2026-12-01", input: 2)])
+        XCTAssertNotEqual(PricingTable(models: ["a": dated]).revision,
+                          PricingTable(models: ["a": ModelPrice(input: 1, output: 5)]).revision)
     }
 }
 

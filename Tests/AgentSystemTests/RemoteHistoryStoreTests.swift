@@ -221,7 +221,8 @@ final class RemoteHistoryStoreTests: XCTestCase {
             try await reader.session(SessionKey(source: .claudeCode, id: id), device: air)?.totals
         }
         let known = try await cost("known")
-        XCTAssertEqual(known?.costUSD ?? 0, pricing.price(model: "claude-opus-5-5", tokens: tokens, speed: nil).costUSD ?? -1,
+        XCTAssertEqual(known?.costUSD ?? 0, pricing.price(model: "claude-opus-5-5", tokens: tokens, speed: nil,
+                                                          at: t0).costUSD ?? -1,
                        accuracy: 1e-12)
         XCTAssertEqual(known?.hasUnpriced, false)
         let mystery = try await cost("mystery")
@@ -256,6 +257,51 @@ final class RemoteHistoryStoreTests: XCTestCase {
         let (_, reopened) = try open(directory, pricing: .bundled())
         let back = try await reopened.session(SessionKey(source: .claudeCode, id: "mystery"), device: air)
         XCTAssertEqual(back?.totals.hasUnpriced, true, "opening with the old table re-prices again")
+    }
+
+    func testOtherMacsRowsArePricedAtTheirOwnTime() async throws {
+        let (store, reader) = try open(try TempDirectory())
+        let tokens = TokenCounts(input: 1_000_000)
+        let nextDay = RemoteHistoryCalendar.start(of: day0 + 1)
+        func parts(at offset: TimeInterval) -> [Day] {
+            let new = slice(model: "claude-nova-1", at: nextDay.timeIntervalSince(t0), tokens: tokens)
+            return [
+                remote(at: offset, sessions: [session("old", usage: [slice(model: "claude-nova-1", tokens: tokens)])],
+                       projects: [project("p1", "hoply")]),
+                Day(device: air, deviceName: "Air", day: RemoteHistoryCalendar.name(of: day0 + 1), part: 0, parts: 1,
+                    updatedAt: t0.addingTimeInterval(3_600 + offset), projects: [project("p1", "hoply")],
+                    sessions: [session("new", usage: [new])]),
+            ]
+        }
+        try await store.applyRemoteHistory(parts(at: 0), device: mine)
+        let earlier = ModelPrice.Earlier(until: nextDay,
+                                         price: ModelPrice(input: 8, output: 40))
+        let later = ModelPrice.Earlier(until: RemoteHistoryCalendar.start(of: day0),
+                                       price: ModelPrice(input: 16, output: 80))
+        func cost(_ id: String) async throws -> Double? {
+            try await reader.session(SessionKey(source: .claudeCode, id: id), device: air)?.totals.costUSD
+        }
+
+        try await store.setPricing(PricingTable(models: [
+            "claude-nova-1": ModelPrice(input: 2, output: 10, earlier: [earlier, later]),
+        ]))
+        var old = try await cost("old")
+        var new = try await cost("new")
+        XCTAssertEqual(old, 8)
+        XCTAssertEqual(new, 2)
+        try await store.applyRemoteHistory(parts(at: 1), device: mine)
+        old = try await cost("old")
+        new = try await cost("new")
+        XCTAssertEqual(old, 8, "an inserted row gets the same price as a re-priced one")
+        XCTAssertEqual(new, 2)
+
+        try await store.setPricing(PricingTable(models: [
+            "claude-nova-1": ModelPrice(input: 2, output: 10, earlier: [later]),
+        ]))
+        old = try await cost("old")
+        new = try await cost("new")
+        XCTAssertEqual(old, 2)
+        XCTAssertEqual(new, 2)
     }
 
     func testUnpricedModelsMergeThisMacWithOthersAndACustomPriceRepricesThem() async throws {

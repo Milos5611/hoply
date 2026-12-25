@@ -121,6 +121,51 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(restored, before)
     }
 
+    private func dated(current: Double, before: Double) throws -> PricingTable {
+        let until = try XCTUnwrap(Timestamps.parse("2026-12-01T00:00:00Z"))
+        let earlier = ModelPrice.Earlier(until: until, price: ModelPrice(input: before, output: before))
+        return PricingTable(models: ["claude-nova-1": ModelPrice(input: current, output: current, earlier: [earlier])])
+    }
+
+    func testADatedPriceLeavesOlderRowsAsTheyWereAndACorrectionRepricesAll() async throws {
+        let (store, reader) = try open(try TempDirectory(),
+                                       pricing: PricingTable(models: ["claude-nova-1": ModelPrice(input: 8, output: 8)]))
+        let month: TimeInterval = 30 * 86_400
+        try await store.apply(LedgerBatch(usage: [call("cc:a:1", model: "claude-nova-1"),
+                                                  call("cc:b:2", at: month, model: "claude-nova-1")],
+                                          sessions: [session()]))
+        let each = try await totals(reader).costUSD / 2
+
+        try await store.setPricing(dated(current: 4, before: 8))
+        var cost = try await totals(reader).costUSD
+        XCTAssertGreaterThan(each, 0)
+        XCTAssertLessThan(cost, each * 2)
+        func olderCost() async throws -> Double {
+            let range = DateInterval(start: t0, duration: 1)
+            return try await reader.totalsBySource(in: range)[.claudeCode]?.costUSD ?? 0
+        }
+        let older = try await olderCost()
+        XCTAssertEqual(older, each, accuracy: 1e-12, "the older call keeps its cost")
+
+        try await store.apply(LedgerBatch(usage: [call("cc:c:3", model: "claude-nova-1")]))
+        let added = try await olderCost()
+        XCTAssertEqual(added, each * 2, accuracy: 1e-12, "a row stored now is priced at its own time")
+
+        try await store.setPricing(PricingTable(models: ["claude-nova-1": ModelPrice(input: 16, output: 16)]))
+        cost = try await totals(reader).costUSD
+        XCTAssertEqual(cost, each * 6, accuracy: 1e-12, "an undated edit re-prices everything")
+    }
+
+    func testAResentCallIsPricedAtTheStoredTime() async throws {
+        let (store, reader) = try open(try TempDirectory(), pricing: dated(current: 4, before: 8))
+        try await store.apply(LedgerBatch(usage: [call("cc:a:1", model: "claude-nova-1")], sessions: [session()]))
+        let first = try await totals(reader).costUSD
+        try await store.apply(LedgerBatch(usage: [call("cc:a:1", at: 30 * 86_400, model: "claude-nova-1")]))
+        let resent = try await totals(reader).costUSD
+        XCTAssertGreaterThan(first, 0)
+        XCTAssertEqual(resent, first, accuracy: 1e-12, "the row keeps its earliest ts, and that ts decides")
+    }
+
     func testAModelTheTableGainsPricesItsStoredRowsWhenTheStoreOpens() async throws {
         let directory = try TempDirectory()
         var older = PricingTable.bundled().models
@@ -138,7 +183,7 @@ final class StoreTests: XCTestCase {
         totals = try await self.totals(reader)
         XCTAssertFalse(totals.hasUnpriced)
         let expected = ["claude-opus-5-6", "claude-sonnet-5-6"].compactMap {
-            PricingTable.bundled().price(model: $0, tokens: call("x").tokens, speed: "standard").costUSD
+            PricingTable.bundled().price(model: $0, tokens: call("x").tokens, speed: "standard", at: t0).costUSD
         }
         XCTAssertEqual(expected.count, 2)
         XCTAssertEqual(totals.costUSD, expected.reduce(0, +), accuracy: 1e-12)
@@ -152,7 +197,8 @@ final class StoreTests: XCTestCase {
         let totals = try await totals(reader)
         XCTAssertTrue(totals.hasUnpriced)
         XCTAssertEqual(totals.calls, 3)
-        let opus = PricingTable.bundled().price(model: "claude-opus-5-5", tokens: call("x").tokens, speed: nil).costUSD ?? 0
+        let opus = PricingTable.bundled().price(model: "claude-opus-5-5", tokens: call("x").tokens, speed: nil,
+                                                at: t0).costUSD ?? 0
         XCTAssertEqual(totals.costUSD, opus, accuracy: 1e-12, "unpriced counts as nothing, local as $0")
         XCTAssertGreaterThan(totals.apiEquivUSD, totals.costUSD, "local usage has an API-equivalent value")
     }

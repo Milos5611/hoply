@@ -239,9 +239,11 @@ final class CopilotStoreTests: XCTestCase {
         let repriced = try await ledger.store.setPricing(.bundled(overrides: overrides))
         XCTAssertEqual(repriced, 1, "only the row Copilot did not price")
         let after = try await copilotTotals(ledger)
+        let called = try XCTUnwrap(CopilotUsageMapper.date("2026-09-17T17:44:40.000Z"))
         let fallback = PricingTable.bundled().price(model: "claude-haiku-4.5",
                                                     tokens: TokenCounts(input: 2, output: 200, cacheRead: 30_000,
-                                                                        cacheWrite5m: 100), speed: nil).costUSD ?? 0
+                                                                        cacheWrite5m: 100), speed: nil,
+                                                    at: called).costUSD ?? 0
         XCTAssertEqual(after.costUSD - before.costUSD, fallback, accuracy: 1e-12, "the table row doubled, nothing else moved")
         XCTAssertEqual(after.aiu, before.aiu)
     }
@@ -255,8 +257,9 @@ final class CopilotStoreTests: XCTestCase {
         let ledger = try makeLedger(directory)
         await ledger.ingest.start()
         let totals = try await copilotTotals(ledger)
+        let called = try XCTUnwrap(CopilotUsageMapper.date("2026-09-17T11:00:00.000Z"))
         let haiku = PricingTable.bundled().price(model: "claude-haiku-4-5", tokens: TokenCounts(
-            input: 2, output: 200, cacheRead: 30_000, cacheWrite5m: 100), speed: nil).costUSD
+            input: 2, output: 200, cacheRead: 30_000, cacheWrite5m: 100), speed: nil, at: called).costUSD
         XCTAssertEqual(totals.costUSD, try XCTUnwrap(haiku), accuracy: 1e-12)
         XCTAssertTrue(totals.hasUnpriced, "an unknown model is unpriced, never $0")
         XCTAssertEqual(totals.aiu, 0)

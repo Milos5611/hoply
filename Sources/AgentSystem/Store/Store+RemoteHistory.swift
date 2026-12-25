@@ -145,7 +145,8 @@ extension Store {
             for usage in session.usage where usage.calls > 0 {
                 let project = usage.project.flatMap { known.contains($0) ? $0 : nil } ?? sessionProject
                 let priced = Self.priceRemote(model: usage.model, tokens: usage.tokens, speed: usage.speed,
-                                              prompt: usage.prompt, nativeUSD: usage.nativeUSD, pricing: pricing)
+                                              at: usage.at, prompt: usage.prompt, nativeUSD: usage.nativeUSD,
+                                              pricing: pricing)
                 let revision = usage.nativeUSD != nil ? Self.nativePricingRevision : pricing.revision
                 let tokens = usage.tokens
                 try db.run("""
@@ -163,10 +164,11 @@ extension Store {
         }
     }
 
-    static func priceRemote(model: String?, tokens: TokenCounts, speed: String?, prompt: Int, nativeUSD: Double?,
-                            pricing: PricingTable) -> PricedUsage {
+    static func priceRemote(model: String?, tokens: TokenCounts, speed: String?, at date: Date, prompt: Int,
+                            nativeUSD: Double?, pricing: PricingTable) -> PricedUsage {
         if let nativeUSD { return PricedUsage(costUSD: nativeUSD, apiEquivUSD: nativeUSD, isLocal: false) }
-        return pricing.price(model: model, tokens: tokens, speed: speed, promptTokens: prompt > 0 ? prompt : nil)
+        return pricing.price(model: model, tokens: tokens, speed: speed, at: date,
+                             promptTokens: prompt > 0 ? prompt : nil)
     }
 
     static func repriceRemote(_ db: SQLiteConnection, _ pricing: PricingTable) throws -> Int {
@@ -175,15 +177,17 @@ extension Store {
         guard stale == true else { return 0 }
         return try db.transaction {
             let rows = try db.query("""
-                SELECT id, model, input, output, reasoning, cache_read, cache_write_5m, cache_write_1h, speed, prompt
+                SELECT id, model, input, output, reasoning, cache_read, cache_write_5m, cache_write_1h, speed, prompt,
+                       ts
                 FROM remote_usage WHERE pricing_rev IS NOT ? AND native_usd IS NULL
                 """, [pricing.revision]) { row in
                 (row.int64(0), priceRemote(model: row.optionalText(1),
                                            tokens: TokenCounts(input: row.int(2), output: row.int(3),
                                                                reasoning: row.int(4), cacheRead: row.int(5),
                                                                cacheWrite5m: row.int(6), cacheWrite1h: row.int(7)),
-                                           speed: row.optionalText(8), prompt: row.int(9), nativeUSD: nil,
-                                           pricing: pricing))
+                                           speed: row.optionalText(8),
+                                           at: Date(timeIntervalSince1970: row.double(10)), prompt: row.int(9),
+                                           nativeUSD: nil, pricing: pricing))
             }
             for (id, priced) in rows {
                 try db.run("""

@@ -30,6 +30,34 @@ public struct ModelPrice: Codable, Sendable, Equatable {
         }
     }
 
+    public struct Earlier: Codable, Sendable, Equatable {
+        public let until: Date
+        public let price: ModelPrice
+
+        private enum CodingKeys: String, CodingKey { case until }
+
+        public init(until: Date, price: ModelPrice) {
+            self.until = RemoteHistoryCalendar.start(of: RemoteHistoryCalendar.day(of: until))
+            var own = price
+            own.earlier = nil
+            self.price = own
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            guard let day = RemoteHistoryCalendar.day(named: try container.decode(String.self, forKey: .until)) else {
+                throw DecodingError.dataCorruptedError(forKey: .until, in: container, debugDescription: "until")
+            }
+            self.init(until: RemoteHistoryCalendar.start(of: day), price: try ModelPrice(from: decoder))
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            try price.encode(to: encoder)
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(RemoteHistoryCalendar.name(of: RemoteHistoryCalendar.day(of: until)), forKey: .until)
+        }
+    }
+
     public struct Rates: Sendable, Equatable {
         public var input: Double
         public var output: Double
@@ -56,9 +84,12 @@ public struct ModelPrice: Codable, Sendable, Equatable {
     public var cacheWrite1h: Double?
     public var longContext: LongContext?
     public var fast: Fast?
+    // Nil (left out of the JSON) without earlier prices, so the table's revision stays what it was.
+    public private(set) var earlier: [Earlier]?
 
     public init(input: Double, output: Double, cacheRead: Double? = nil, cacheWrite5m: Double? = nil,
-                cacheWrite1h: Double? = nil, longContext: LongContext? = nil, fast: Fast? = nil) {
+                cacheWrite1h: Double? = nil, longContext: LongContext? = nil, fast: Fast? = nil,
+                earlier: [Earlier] = []) {
         self.input = input
         self.output = output
         self.cacheRead = cacheRead
@@ -66,6 +97,24 @@ public struct ModelPrice: Codable, Sendable, Equatable {
         self.cacheWrite1h = cacheWrite1h
         self.longContext = longContext
         self.fast = fast
+        self.earlier = earlier.isEmpty ? nil : earlier.sorted { $0.until < $1.until }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let earlier = (try? container.decode([LenientElement<Earlier>].self, forKey: .earlier))?.compactMap(\.value)
+        self.init(input: try container.decode(Double.self, forKey: .input),
+                  output: try container.decode(Double.self, forKey: .output),
+                  cacheRead: try container.decodeIfPresent(Double.self, forKey: .cacheRead),
+                  cacheWrite5m: try container.decodeIfPresent(Double.self, forKey: .cacheWrite5m),
+                  cacheWrite1h: try container.decodeIfPresent(Double.self, forKey: .cacheWrite1h),
+                  longContext: try container.decodeIfPresent(LongContext.self, forKey: .longContext),
+                  fast: try container.decodeIfPresent(Fast.self, forKey: .fast),
+                  earlier: earlier ?? [])
+    }
+
+    public func price(at date: Date) -> ModelPrice {
+        earlier?.first { date < $0.until }?.price ?? self
     }
 
     public var standardRates: Rates {
@@ -274,18 +323,22 @@ public struct PricingTable: Sendable, Equatable {
     }
 
     public var contextThresholds: [Int] {
-        Set(models.values.compactMap { $0.longContext?.above }).sorted()
+        Set(models.values.flatMap { [$0] + ($0.earlier?.map(\.price) ?? []) }.compactMap { $0.longContext?.above })
+            .sorted()
     }
 
     // `promptTokens` prices a sum of several calls at the tier of one of them: the tier is decided per call.
-    public func price(model: String?, tokens: TokenCounts, speed: String?, promptTokens: Int? = nil) -> PricedUsage {
+    public func price(model: String?, tokens: TokenCounts, speed: String?, at date: Date,
+                      promptTokens: Int? = nil) -> PricedUsage {
         let isFast = speed?.lowercased() == "fast"
         let prompt = promptTokens ?? tokens.promptTokens
         if isLocal(model) {
-            let reference = match(referenceModel).flatMap { $0.price.rates(promptTokens: prompt, fast: false) }
+            let reference = match(referenceModel)
+                .flatMap { $0.price.price(at: date).rates(promptTokens: prompt, fast: false) }
             return PricedUsage(costUSD: 0, apiEquivUSD: reference?.cost(tokens), isLocal: true)
         }
-        guard let model, let rates = match(model)?.price.rates(promptTokens: prompt, fast: isFast) else {
+        guard let model,
+              let rates = match(model)?.price.price(at: date).rates(promptTokens: prompt, fast: isFast) else {
             return PricedUsage(costUSD: nil, apiEquivUSD: nil, isLocal: false)
         }
         let cost = rates.cost(tokens)

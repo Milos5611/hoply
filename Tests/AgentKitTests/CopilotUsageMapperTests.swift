@@ -44,7 +44,8 @@ final class CopilotUsageMapperTests: XCTestCase {
                                                   cacheWrite5m: 48))
         XCTAssertTrue(record.isSidechain, "subagent calls carry an agent id")
         XCTAssertEqual(record.agentID, "task-1")
-        let listPrice = PricingTable.bundled().price(model: "claude-opus-5", tokens: record.tokens, speed: nil)
+        let listPrice = PricingTable.bundled().price(model: "claude-opus-5", tokens: record.tokens, speed: nil,
+                                                     at: record.timestamp)
         XCTAssertEqual(try XCTUnwrap(record.nativeUSD), try XCTUnwrap(listPrice.costUSD), accuracy: 1e-12,
                        "Copilot's own figure equals the API list price")
     }
@@ -58,7 +59,8 @@ final class CopilotUsageMapperTests: XCTestCase {
         let record = try XCTUnwrap(CopilotUsageMapper.usage(event, session: session))
         let table = PricingTable.bundled()
         XCTAssertEqual(table.match("claude-haiku-4.5")?.id, "claude-haiku-4-5")
-        let price = try XCTUnwrap(table.price(model: record.model, tokens: record.tokens, speed: nil).costUSD)
+        let price = try XCTUnwrap(table.price(model: record.model, tokens: record.tokens, speed: nil,
+                                              at: record.timestamp).costUSD)
         XCTAssertEqual(price, try XCTUnwrap(record.nativeUSD), accuracy: 1e-12)
     }
 

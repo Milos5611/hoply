@@ -108,6 +108,9 @@ Copilot in JetBrains, Qwen Code, model servers and Claude plan limits take one m
   something cost, who else is working in a repository, and how much of a plan limit or budget is left. See
   [For agents](#for-agents).
 - **A Dashboard window** with Overview, Projects, Sessions, Spending, Local model and Limits pages.
+- **Provider accounts.** Add OpenRouter or DeepSeek API keys and the Limits page shows a card for each: what an
+  OpenRouter key spent today, this week and this month (UTC) and what is left of its cap, or a DeepSeek account's
+  balance in its own currency. These amounts are never added to your agents' totals.
 - **Storage.** A Dashboard page with a tree of what Claude Code, Copilot CLI, Codex CLI and Antigravity CLI keep on
   your Mac (scratchpads, transcripts, session files, caches, logs), largest first and linked to Hoply's sessions. Move
   what you pick to the Trash; running sessions, agent settings and databases are never touched.
@@ -194,8 +197,11 @@ plain Agent Skill you can copy to any agent that reads them.
 - The [MCP server](#for-agents) only reads, and only answers programs on this Mac. What an agent reads from it
   becomes part of its conversation, so it may reach that agent's model provider.
 - No account, no analytics, no crash reporter. Nothing your agents do is sent anywhere.
-- Hoply makes four kinds of outgoing request:
+- Hoply makes five kinds of outgoing request:
   - to the **model servers you add**;
+  - to the **provider accounts you add**, with your key: OpenRouter (`https://openrouter.ai/api/v1/key`) and
+    DeepSeek (`https://api.deepseek.com/user/balance`). Only when you add an account, when you open the Limits page
+    (at most every 5 minutes per account) or press Refresh;
   - to **Anthropic's usage endpoint**, with your own Claude Code login, for the Claude limits card. This only starts
     once you press Connect there, and macOS asks you before Hoply may read that Keychain item;
   - an **update check** at `https://hoply.dev/appcast.xml`, at launch and every hour (hoply.dev and Homebrew builds
@@ -222,8 +228,8 @@ plain Agent Skill you can copy to any agent that reads them.
   The exceptions are things you ask for: Connect writes the hook and MCP config above, and Storage moves the files and folders
   you pick to the Trash.
 - Usage history lives in `~/Library/Application Support/Hoply/hoply.sqlite`, with the summaries from your other Macs
-  kept apart from this Mac's own. Model-server tokens and passwords live in
-  your Keychain, never in settings, URLs or logs.
+  kept apart from this Mac's own. Model-server tokens and passwords, and provider
+  account keys, live in your Keychain, never in settings, URLs or logs.
 - Failures (an iCloud request refused, a file Hoply can't read, the database not opening) go to macOS's own log on
   your Mac, under Hoply's bundle id: what failed and its error code, with file paths and error details hidden unless
   you enable private data. Never prompts, replies, tokens or passwords; nothing is sent anywhere.
@@ -340,6 +346,15 @@ as the bundled table in `~/Library/Application Support/Hoply/pricing.json`, in U
 Cache prices default to 0.1× input for a read, 1.25× for a 5-minute write and 2× for a 1-hour write (also for a price
 you enter in Settings, which holds input and output only and charges the model's fast-mode calls the same). You can set
 `cacheRead`, `cacheWrite5m`, `cacheWrite1h`, `fast` and `longContext` per model.
+
+A price written this way applies to all of a model's history, which is what a correction should do. When a price
+changed on a date, keep the old one under `earlier`: each entry is a full price with `until`, the first UTC day it no
+longer applies, and every call is priced at its own time (not for prices entered in Settings).
+
+```json
+{ "models": { "some-model": { "input": 4, "output": 20,
+  "earlier": [ { "until": "2026-12-01", "input": 5, "output": 25 } ] } } }
+```
 
 </details>
 
