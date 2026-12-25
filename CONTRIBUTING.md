@@ -149,6 +149,7 @@ The app target has no tests, so UI changes are checked with snapshots:
 ```bash
 swift run Hoply --snapshot build/snapshots
 swift run Hoply --snapshot build/snapshots --only spending   # only the PNGs with that text in their file name
+swift run Hoply --snapshot build/repeat --only spending --repeat 20   # each of those 20 times; keeps <name>.run<i>.png where pixels differ from the first
 ```
 
 It renders sample data (never your real database) to PNGs: the panel (light, dark, full height, settings, full

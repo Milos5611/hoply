@@ -7,6 +7,7 @@ enum Snapshot {
 
     private static var only: String?
     private static var matched = false
+    private static var repeats = 1
 
     static func wants(_ file: URL) -> Bool {
         if let only, !file.lastPathComponent.contains(only) { return false }
@@ -14,8 +15,9 @@ enum Snapshot {
         return true
     }
 
-    static func render(to directory: URL, only: String? = nil) -> Bool {
+    static func render(to directory: URL, only: String? = nil, repeats: Int = 1) -> Bool {
         self.only = only
+        self.repeats = repeats
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let now = referenceDate
@@ -499,30 +501,63 @@ enum Snapshot {
     private static func render(_ view: some View, model: AppModel, appearance: NSAppearance?,
                                surface: Color = Color(nsColor: .windowBackgroundColor), to file: URL) throws {
         guard wants(file) else { return }
-        let host = NSHostingView(rootView: view
-            .environment(model)
-            .environment(\.clock, model.clock)
-            .background(surface))
-        let frame = NSRect(origin: .zero, size: host.fittingSize)
-        let window = SnapshotWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.appearance = appearance
-        window.contentView = host
-        window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
-        window.orderFrontRegardless()
-        host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        var bitmap = capture(host)
-        // Fades and the caret's blink are timed: a frame equal to the one 0.1 s later is a settled one.
-        for _ in 0..<20 {
-            hideInsertionIndicators(in: host)
-            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-            guard let next = capture(host) else { break }
-            let settled = bitmap.map { Self.pixels(of: $0) == Self.pixels(of: next) } ?? false
-            bitmap = next
-            if settled { break }
+        try save(file) {
+            let host = NSHostingView(rootView: view
+                .environment(model)
+                .environment(\.clock, model.clock)
+                .background(surface))
+            let frame = NSRect(origin: .zero, size: host.fittingSize)
+            let window = SnapshotWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.appearance = appearance
+            window.contentView = host
+            window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+            window.orderFrontRegardless()
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            var bitmap = capture(host)
+            // Fades and the caret's blink are timed: a frame equal to the one 0.1 s later is a settled one.
+            for _ in 0..<20 {
+                hideInsertionIndicators(in: host)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+                guard let next = capture(host) else { break }
+                let settled = bitmap.map { Self.pixels(of: $0) == Self.pixels(of: next) } ?? false
+                bitmap = next
+                if settled { break }
+            }
+            window.orderOut(nil)
+            return bitmap
+        } write: { bitmap, target in
+            try bitmap.representation(using: .png, properties: [:])?.write(to: target)
         }
-        window.orderOut(nil)
-        try bitmap?.representation(using: .png, properties: [:])?.write(to: file)
+    }
+
+    static func save(_ file: URL, draw: () throws -> NSBitmapImageRep?,
+                     write: (NSBitmapImageRep, URL) throws -> Void) throws {
+        if repeats > 1 {
+            let folder = file.deletingLastPathComponent()
+            let earlierRuns = file.deletingPathExtension().lastPathComponent + ".run"
+            for name in try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            where name.hasPrefix(earlierRuns) && name.hasSuffix(".png") {
+                try FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+            }
+        }
+        var first: Data?
+        var differing = 0
+        for run in 1...repeats {
+            try autoreleasepool {
+                guard let bitmap = try draw() else { return }
+                let drawn = pixels(of: bitmap)
+                if let first {
+                    guard drawn != first else { return }
+                    differing += 1
+                    try write(bitmap, file.deletingPathExtension().appendingPathExtension("run\(run).png"))
+                } else {
+                    first = drawn
+                    try write(bitmap, file)
+                }
+            }
+        }
+        if repeats > 1 { print("\(file.lastPathComponent): \(differing) of \(repeats) renders differ") }
     }
 
     private static func capture(_ host: NSView) -> NSBitmapImageRep? {

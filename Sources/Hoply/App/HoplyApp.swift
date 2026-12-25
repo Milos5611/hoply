@@ -47,7 +47,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 only = arguments[option + 1]
             }
-            exit(Snapshot.render(to: URL(fileURLWithPath: directory), only: only) ? 0 : 1)
+            var repeats = 1
+            if let option = arguments.firstIndex(of: "--repeat") {
+                guard only != nil, arguments.indices.contains(option + 1), let count = Int(arguments[option + 1]),
+                      count >= 2 else {
+                    FileHandle.standardError.write(Data("--repeat needs --only and a whole number of 2 or more\n".utf8))
+                    exit(2)
+                }
+                repeats = count
+            }
+            exit(Snapshot.render(to: URL(fileURLWithPath: directory), only: only, repeats: repeats) ? 0 : 1)
         }
 
         let model = AppModel()
